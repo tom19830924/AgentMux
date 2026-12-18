@@ -1,5 +1,34 @@
 import Foundation
 
+enum GatewayMode: String {
+    /// A third-party endpoint, reached through a base URL.
+    case custom
+    /// The agent's own login; AgentMux only cancels what the project pins.
+    case official
+}
+
+struct WizardAnswers {
+    var agent: Agent
+    var mode: GatewayMode
+    var name: String
+    var baseURL: String?
+    /// Secret to reference, or nil when the gateway needs no key.
+    var secretName: String?
+    var wireAPI: String?
+
+    var secretReference: String? {
+        secretName.map { "${secret:\($0)}" }
+    }
+}
+
+/// Turns the wizard's answers into the agent block written to gateways.json.
+func buildAgentConfig(_ answers: WizardAnswers) -> AgentConfig {
+    switch answers.agent {
+    case .claude: buildClaudeConfig(answers)
+    case .codex: buildCodexConfig(answers)
+    }
+}
+
 /// What a gateway contributes to a launch.
 struct Injection: Equatable {
     var args: [String] = []
