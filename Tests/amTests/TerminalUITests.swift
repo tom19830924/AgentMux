@@ -89,6 +89,29 @@ struct TerminalUITests {
         #expect(try GatewayStore.load(paths.configFile).gateways.map(\.id) == ["acme"])
     }
 
+    @Test("Codex init uses responses without asking for an API shape")
+    func codexAPIShape() throws {
+        let root = try scratchDirectory()
+        let session = try TerminalSession(["init"], in: root)
+        try session.wait(for: "Which agent?")
+        session.send("j\r")
+        try session.wait(for: "Connect to what?")
+        session.send("\r")
+        try session.wait(for: "Gateway name")
+        session.send("acme\r")
+        try session.wait(for: "Base URL")
+        session.send("https://api.example.com/v1\r")
+        try session.wait(for: "Which key?")
+        #expect(!session.plain.contains("API shape"))
+        session.send("j\r")
+        try session.wait(for: "Ready")
+        #expect(try session.waitUntilExit() == 0)
+
+        let config = try GatewayStore.load(ProjectPaths(root: root).configFile)
+        let args = config.gateway(id: "acme")?.agents["codex"]?.args
+        #expect(args?.contains("model_providers.acme.wire_api=\"responses\"") == true)
+    }
+
     // MARK: Menu navigation
 
     private func menuSession() throws -> TerminalSession {

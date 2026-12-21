@@ -32,10 +32,13 @@ brew upgrade tom19830924/tap/am
 
 1. 選擇 Claude Code 或 Codex CLI。
 2. 選擇使用 CLI 自己的帳號登入，或連到第三方閘道。
-3. 如果選第三方閘道，輸入名稱和服務商提供的 Base URL。使用 Codex 時，還要選擇服務商支援的 API 格式。
+3. 如果選第三方閘道，輸入名稱和服務商提供的 Base URL。
 4. 選擇要用的 API 金鑰。可以輸入新金鑰、沿用已有的金鑰，或選 `No key needed` 使用帳號登入。選擇 Codex 官方登入時會直接跳過這個步驟。
 
-Base URL 請照服務商文件填寫。CLI 會自行接上請求路徑，例如 Claude Code 會接上 `/v1/messages`。
+Base URL 請照服務商文件填寫。CLI 會自行接上請求路徑，第三方閘道必須支援對應的 API。
+
+- Claude Code 使用 `/v1/messages`。
+- Codex 使用 `/v1/responses`，設定時會自動選用這個 API。
 
 設定完成後，先用 `am ls` 檢查閘道和金鑰狀態。假設剛才選的是 Codex，可以這樣預覽啟動參數。
 
@@ -138,6 +141,9 @@ am codex resume <id>
 | --- | --- | --- |
 | Claude Code | 用 `--settings` 傳入 JSON，優先於 `.claude/settings.json` | 需要金鑰時透過 `apiKeyHelper` 讀取 |
 | Codex CLI | 用 `-c` 指定 provider，優先於 `~/.codex/config.toml` | 透過 `env_key` 指定的環境變數讀取 |
+
+如果以前替 Codex 閘道選過 `chat` 格式，請確認服務商支援 `/v1/responses`，
+再用 `am add` 選擇原有閘道並確認覆寫設定。
 
 命令列參數可透過 `ps` 查看。如果 `am` 偵測到解析出的金鑰出現在參數裡，就會停止啟動。
 `am ls` 只列出金鑰名稱和狀態，`--dry-run` 會遮蔽環境變數中的金鑰值。

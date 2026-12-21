@@ -14,7 +14,6 @@ struct WizardAnswers {
     var baseURL: String?
     /// Secret to reference, or nil when the gateway needs no key.
     var secretName: String?
-    var wireAPI: String?
 
     var secretReference: String? {
         secretName.map { "${secret:\($0)}" }

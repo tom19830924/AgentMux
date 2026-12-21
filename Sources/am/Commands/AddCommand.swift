@@ -42,7 +42,6 @@ func addCommand(
     )
 
     var baseURL: String?
-    var wireAPI: String?
 
     if mode == .custom {
         // No example here on purpose: Claude Code appends /v1/messages to what
@@ -60,15 +59,6 @@ func addCommand(
             }
             return nil
         }
-
-        if agent == .codex {
-            // responses first, so it is what the menu lands on: codex-cli
-            // stopped accepting `wire_api = "chat"` in 0.164.0.
-            wireAPI = try ui.select("API shape", [
-                Choice(value: "responses", label: "responses", hint: "/v1/responses, OpenAI's own"),
-                Choice(value: "chat", label: "chat", hint: "/v1/chat/completions, what most third parties speak"),
-            ])
-        }
     }
 
     let secret: SecretDecision
@@ -83,7 +73,7 @@ func addCommand(
     let agentConfig = buildAgentConfig(
         WizardAnswers(
             agent: agent, mode: mode, name: gatewayID, baseURL: baseURL,
-            secretName: secret.name, wireAPI: wireAPI
+            secretName: secret.name
         )
     )
 

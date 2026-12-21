@@ -10,7 +10,7 @@ func buildCodexConfig(_ answers: WizardAnswers) -> AgentConfig {
     var args = [
         "-c", "model_providers.\(provider).name=\"\(provider)\"",
         "-c", "model_providers.\(provider).base_url=\"\(answers.baseURL ?? "")\"",
-        "-c", "model_providers.\(provider).wire_api=\"\(answers.wireAPI ?? "chat")\"",
+        "-c", "model_providers.\(provider).wire_api=\"responses\"",
     ]
 
     // Only the environment variable's name belongs on the command line.

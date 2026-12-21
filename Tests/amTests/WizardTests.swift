@@ -406,20 +406,38 @@ struct CodexLoginTests {
         #expect(try Data(contentsOf: file) == original)
     }
 
-    @Test("Custom Codex can still reuse or enter a key", arguments: [true, false])
+    @Test("Custom Codex skips API shape and can reuse or enter a key", arguments: [true, false])
     func customAdd(reuse: Bool) throws {
         let paths = try scratchProject(secrets: ["shared": "fixture"])
         let choice = reuse ? ["shared"] : ["Enter a new key", "extra", "another"]
         let ui = ScriptedPrompter([
-            "codex", "custom", "alpha", "https://api.example.com", "responses",
+            "codex", "custom", "alpha", "https://api.example.com",
         ] + choice)
 
         #expect(try addCommand(paths: paths, prompter: ui) == 0)
-        #expect(ui.asked.contains("Which key?"))
+        #expect(Array(ui.asked.prefix(5)) == ["Which agent?", "Connect to what?", "Gateway name", "Base URL", "Which key?"])
         let codex = try GatewayStore.load(paths.configFile).gateway(id: "alpha")?.agents["codex"]
+        #expect(codex?.args?.contains("model_providers.alpha.wire_api=\"responses\"") == true)
         #expect(codex?.env == ["AGENTMUX_CODEX_KEY": reuse ? "${secret:shared}" : "${secret:extra}"])
         #expect(try SecretStore.load(paths.secretsFile) == (reuse
             ? ["shared": "fixture"] : ["shared": "fixture", "extra": "another"]))
+    }
+
+    @Test("Adding a new Codex gateway preserves previously saved wire API values")
+    func preservesLegacyGateway() throws {
+        let legacy = Gateway(id: "legacy", label: nil, agents: [
+            "codex": AgentConfig(args: ["-c", "model_providers.legacy.wire_api=\"chat\""]),
+        ])
+        let paths = try scratchProject(GatewayFile(version: 1, gateways: [legacy]))
+        let ui = ScriptedPrompter([
+            "codex", "custom", "Add a new gateway", "alpha", "https://api.example.com", "No key needed",
+        ])
+
+        #expect(try addCommand(paths: paths, prompter: ui) == 0)
+        let config = try GatewayStore.load(paths.configFile)
+        #expect(config.gateway(id: "legacy") == legacy)
+        #expect(config.gateway(id: "alpha")?.agents["codex"]?.args?
+            .contains("model_providers.alpha.wire_api=\"responses\"") == true)
     }
 }
 
@@ -444,7 +462,7 @@ struct SharedKeyTests {
         let paths = try projectWithClaude()
         let ui = ScriptedPrompter([
             "codex", "custom", "my-gateway", "https://api.example.com/v1",
-            "chat", "my-gateway_key", "gpt-5.6-luna",
+            "my-gateway_key",
         ])
 
         #expect(try addCommand(paths: paths, prompter: ui) == 0)
@@ -484,7 +502,7 @@ struct SharedKeyTests {
 
         let ui = Spy(ScriptedPrompter([
             "codex", "custom", "my-gateway", "https://api.example.com/v1",
-            "chat", "my-gateway_key", "",
+            "my-gateway_key",
         ])) { secretChoices = $0 }
 
         _ = try addCommand(paths: paths, prompter: ui)
@@ -513,8 +531,7 @@ struct WizardConfigTests {
     func claudeCustom() {
         let config = buildAgentConfig(WizardAnswers(
             agent: .claude, mode: .custom, name: "my-gateway",
-            baseURL: "https://api.example.com", secretName: "my-gateway_key",
-            wireAPI: nil
+            baseURL: "https://api.example.com", secretName: "my-gateway_key"
         ))
         #expect(config.settings?["ANTHROPIC_AUTH_TOKEN"] == "${secret:my-gateway_key}")
     }
@@ -523,15 +540,23 @@ struct WizardConfigTests {
     func codexCustom() {
         let config = buildAgentConfig(WizardAnswers(
             agent: .codex, mode: .custom, name: "my-gateway",
-            baseURL: "https://api.example.com/v1", secretName: "my-gateway_key",
-            wireAPI: "chat"
+            baseURL: "https://api.example.com/v1", secretName: "my-gateway_key"
         ))
         let args = config.args ?? []
         #expect(args.contains("model_providers.my-gateway.base_url=\"https://api.example.com/v1\""))
-        #expect(args.contains("model_providers.my-gateway.wire_api=\"chat\""))
+        #expect(args.contains("model_providers.my-gateway.wire_api=\"responses\""))
         #expect(args.contains("model_providers.my-gateway.env_key=\"AGENTMUX_CODEX_KEY\""))
         #expect(config.env == ["AGENTMUX_CODEX_KEY": "${secret:my-gateway_key}"])
         #expect(!args.joined(separator: " ").contains("${secret:"))
+    }
+
+    @Test("A keyless custom Codex endpoint uses responses")
+    func codexWireAPI() {
+        let config = buildAgentConfig(WizardAnswers(
+            agent: .codex, mode: .custom, name: "my-gateway",
+            baseURL: "https://api.example.com/v1", secretName: nil
+        ))
+        #expect(config.args?.contains("model_providers.my-gateway.wire_api=\"responses\"") == true)
     }
 
     /// Codex's `/status` prints the provider's id — the key the table is
@@ -542,8 +567,7 @@ struct WizardConfigTests {
     func providerIdIsTheGatewayName() {
         let config = buildAgentConfig(WizardAnswers(
             agent: .codex, mode: .custom, name: "mixroute",
-            baseURL: "https://api.example.com/v1", secretName: "mixroute_key",
-            wireAPI: "chat"
+            baseURL: "https://api.example.com/v1", secretName: "mixroute_key"
         ))
         let args = config.args ?? []
         #expect(args.contains("model_provider=\"mixroute\""))
@@ -555,8 +579,7 @@ struct WizardConfigTests {
     func anotherGatewayGetsItsOwnId() {
         let config = buildAgentConfig(WizardAnswers(
             agent: .codex, mode: .custom, name: "openrouter",
-            baseURL: "https://openrouter.ai/api/v1", secretName: "openrouter_key",
-            wireAPI: "chat"
+            baseURL: "https://openrouter.ai/api/v1", secretName: "openrouter_key"
         ))
         let args = config.args ?? []
         #expect(args.contains("model_provider=\"openrouter\""))
@@ -567,7 +590,7 @@ struct WizardConfigTests {
     func codexOfficial() {
         let config = buildAgentConfig(WizardAnswers(
             agent: .codex, mode: .official, name: "openai",
-            baseURL: nil, secretName: nil, wireAPI: nil
+            baseURL: nil, secretName: nil
         ))
         #expect(config.args == ["-c", "model_provider=\"openai\""])
         #expect(config.env == nil)
