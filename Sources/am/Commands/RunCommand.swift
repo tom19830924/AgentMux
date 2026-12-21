@@ -139,7 +139,7 @@ func statusLineFields(gateway: Gateway, config: AgentConfig) -> [(label: String,
     // The host, not the whole URL: the path is noise, and a base URL holding a
     // reference to a secret must not be resolved into something on display.
     if let raw = settings["ANTHROPIC_BASE_URL"], !raw.isEmpty,
-       !raw.contains("${secret:"), let host = URL(string: raw)?.host
+       !SecretReference.containsMarker(in: raw), let host = URL(string: raw)?.host
     {
         fields.append((label: "host", value: host))
     }

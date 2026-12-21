@@ -16,7 +16,7 @@ struct WizardAnswers {
     var secretName: String?
 
     var secretReference: String? {
-        secretName.map { "${secret:\($0)}" }
+        secretName.map(SecretReference.template(for:))
     }
 }
 
@@ -47,7 +47,7 @@ extension AgentConfig {
     /// Never expand a secret into argv, even if a later encoding would hide it.
     func commandLineArguments() throws -> [String] {
         let arguments = args ?? []
-        guard !arguments.contains(where: { $0.contains("${secret:") }) else {
+        guard !arguments.contains(where: SecretReference.containsMarker(in:)) else {
             throw AgentMuxError.keyOnCommandLine
         }
         return arguments

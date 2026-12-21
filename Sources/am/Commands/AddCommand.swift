@@ -161,16 +161,12 @@ private func chooseSecret(
     config: GatewayFile, gatewayID: String,
     paths: ProjectPaths, ui: Prompter
 ) throws -> SecretDecision {
-    let stored = try SecretStore.load(paths.secretsFile)
-    let referenced = config.gateways.flatMap { gateway in
-        gateway.agents.values.flatMap(secretReferencesIn)
-    }
-    let known = Set(stored.keys).union(referenced).sorted()
+    let catalog = try SecretCatalog(config: config, secretsFile: paths.secretsFile)
 
-    var choices = known.map { name in
+    var choices = catalog.entries.map { entry in
         Choice(
-            value: name, label: "Reuse \(name)",
-            hint: stored[name] != nil ? "Stored" : "Referenced, but has no value yet"
+            value: entry.name, label: "Reuse \(entry.name)",
+            hint: entry.isStored ? "Stored" : "Referenced, but has no value yet"
         )
     }
     choices.append(Choice(value: newSecretSentinel, label: "Enter a new key"))

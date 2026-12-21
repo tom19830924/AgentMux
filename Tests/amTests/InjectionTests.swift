@@ -118,10 +118,12 @@ struct CodexInjectionTests {
 
 @Suite("Handling secrets")
 struct SecretTests {
-    @Test("Gateway arguments reject references before reading a secret", arguments: Agent.allCases)
-    func rejectsArgumentReferences(agent: Agent) throws {
+    @Test("Gateway arguments reject references before reading a secret", arguments: Agent.allCases, [
+        "prefix=${secret:my-gateway_key}", "prefix=${secret:unfinished",
+    ])
+    func rejectsArgumentReferences(agent: Agent, argument: String) throws {
         let secrets = resolver()
-        let config = AgentConfig(args: ["--extra", "prefix=${secret:my-gateway_key}"])
+        let config = AgentConfig(args: ["--extra", argument])
         let error = #expect(throws: AgentMuxError.self) {
             _ = try agent.build(config, context(secrets))
         }
@@ -133,6 +135,7 @@ struct SecretTests {
         ["ANTHROPIC_AUTH_TOKEN": "Bearer ${secret:my-gateway_key}"],
         ["ANTHROPIC_AUTH_TOKEN": "plaintext"],
         ["OTHER": "${secret:my-gateway_key}"],
+        ["OTHER": "${secret:unfinished"],
     ])
     func rejectsUnsafeSettings(settings: [String: String]) throws {
         let secrets = resolver()
@@ -157,10 +160,54 @@ struct SecretTests {
         #expect(secretReferences(in: "nothing").isEmpty)
     }
 
+    @Test("Adjacent and repeated references preserve names and text in order")
+    func repeatedReferences() throws {
+        let raw = "先 ${secret: 金鑰 }${secret:b} / ${secret: 金鑰 } 後"
+        let subject = resolver([" 金鑰 ": "first", "b": "second"])
+
+        #expect(secretReferences(in: raw) == [" 金鑰 ", "b", " 金鑰 "])
+        #expect(try subject.resolve(raw) == "先 firstsecond / first 後")
+        #expect(wholeSecretReference(raw) == nil)
+        #expect(wholeSecretReference("${secret: 金鑰 }") == " 金鑰 ")
+        #expect(try subject.resolve("plain text") == "plain text")
+    }
+
+    @Test("Listing keeps complete references before an unclosed reference")
+    func incompleteReference() {
+        let raw = "${secret:a} ${secret:unfinished"
+        let subject = resolver(["a": "fixture"])
+
+        #expect(secretReferences(in: raw) == ["a"])
+        #expect(wholeSecretReference(raw) == nil)
+        let error = #expect(throws: AgentMuxError.self) { try subject.resolve(raw) }
+        #expect(error?.message.contains("never closed") == true)
+        #expect(subject.disclosed.count == 1)
+    }
+
+    @Test("A missing value is reported before a later unclosed reference")
+    func missingBeforeIncompleteReference() {
+        let raw = "${secret:missing} ${secret:unfinished"
+        #expect(secretReferences(in: raw) == ["missing"])
+        let error = #expect(throws: AgentMuxError.self) { try resolver([:]).resolve(raw) }
+        #expect(error?.message == "No secret named \"missing\"")
+    }
+
+    @Test("Template lookup preserves existing names while whole-field lookup requires a nonempty name without braces",
+          arguments: ["", "a{b"])
+    func templateNameLookup(name: String) throws {
+        let raw = "${secret:\(name)}"
+        #expect(secretReferences(in: raw) == [name])
+        #expect(try resolver([name: "fixture"]).resolve(raw) == "fixture")
+        #expect(wholeSecretReference(raw) == nil)
+    }
+
     @Test("Only a whole-field reference goes to apiKeyHelper")
     func wholeReference() {
         #expect(wholeSecretReference("${secret:k}") == "k")
         #expect(wholeSecretReference("Bearer ${secret:k}") == nil)
+        #expect(wholeSecretReference("${secret:k} suffix") == nil)
+        #expect(wholeSecretReference("${secret:a}${secret:b}") == nil)
+        #expect(wholeSecretReference("${secret:k") == nil)
         #expect(wholeSecretReference("plain") == nil)
     }
 }

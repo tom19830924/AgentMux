@@ -53,6 +53,64 @@ struct ListStateTests {
     }
 }
 
+@Suite("Shared key catalog")
+struct SecretCatalogTests {
+    @Test("List, add and extension agree on key names, stored values and missing references")
+    func consistentKeyChoices() throws {
+        let common = try connectedGateway(id: "common", baseURL: "https://api.example.com", secretName: "shared",
+                                          agents: [.claude, .codex])
+        let advanced = Gateway(id: "advanced", label: nil, agents: [
+            "claude": AgentConfig(
+                settings: ["ANTHROPIC_AUTH_TOKEN": "${secret:setting_missing}"],
+                args: ["${secret:arg_missing}", "${secret:shared}"],
+                env: ["OTHER": "${secret:env_missing}${secret:shared}${secret:setting_missing}"]
+            ),
+            "codex": AgentConfig(env: ["KEYS": "${secret:shared}${secret:empty}"]),
+        ])
+        let paths = try projectFixture(
+            gateways: GatewayFile(gateways: [common, advanced, officialGateway(.codex)]),
+            secrets: ["shared": "fixture-shared-value", "empty": "", "unused": "fixture-unused-value"]
+        )
+        let configFile = URL(fileURLWithPath: paths.configFile)
+        let secretsFile = URL(fileURLWithPath: paths.secretsFile)
+        let originalConfig = try Data(contentsOf: configFile)
+        let originalSecrets = try Data(contentsOf: secretsFile)
+
+        let listing = try runAm(["ls"], in: paths.root)
+        #expect(listing.status == 0)
+        #expect(listing.stdout.contains("common\n  claude   key set (shared)\n  codex    key set (shared)"))
+        #expect(listing.stdout.contains("advanced\n  claude   missing key: arg_missing, env_missing, setting_missing\n  codex    key set (empty, shared)"))
+        #expect(listing.stdout.contains("openai\n  codex    no key needed"))
+        #expect(!listing.stdout.contains("unused"))
+        #expect(!listing.stdout.contains("fixture-shared-value"))
+        #expect(!listing.stdout.contains("fixture-unused-value"))
+
+        let addUI = ScriptedPrompter(["Add a new gateway", "new", "https://new.example.com"])
+        #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: addUI) }
+        let addChoices = try #require(addUI.offered["Which key?"])
+
+        let extensionUI = ScriptedPrompter(["common"])
+        #expect(throws: AgentMuxError.self) { try extensionCommand(paths: paths, prompter: extensionUI) }
+        let extensionChoices = try #require(extensionUI.offered["Which key?"])
+
+        let names = ["arg_missing", "empty", "env_missing", "setting_missing", "shared", "unused"]
+        let stored = ["empty", "shared", "unused"]
+        #expect(addChoices.dropLast(2).map(\.value) == names)
+        #expect(addChoices.dropLast(2).map(\.label) == names.map { "Reuse \($0)" })
+        #expect(addChoices.dropLast(2).map(\.hint) == names.map { stored.contains($0) ? "Stored" : "Referenced, but has no value yet" })
+        #expect(addChoices.suffix(2).map(\.label) == ["Enter a new key", "No key needed"])
+        #expect(addUI.initialSelections["Which key?"] == addChoices.first { $0.label == "Enter a new key" }?.value)
+
+        #expect(extensionChoices.map(\.value) == names)
+        #expect(extensionChoices.map(\.label) == names)
+        #expect(extensionChoices.map(\.hint) == names.map { stored.contains($0) ? nil : "Referenced, but has no value yet" })
+        #expect(extensionUI.initialSelections["Which key?"] == "shared")
+        #expect(try Data(contentsOf: configFile) == originalConfig)
+        #expect(try Data(contentsOf: secretsFile) == originalSecrets)
+        #expect(!FileManager.default.fileExists(atPath: paths.claudeSettingsFile))
+    }
+}
+
 @Suite("Where the config is looked for")
 struct DiscoveryBoundaryTests {
     /// Configuration is per project. Walking past the repository root would let

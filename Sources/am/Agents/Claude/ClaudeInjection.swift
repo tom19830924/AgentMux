@@ -52,7 +52,7 @@ func claudeSettings(_ config: AgentConfig, _ context: InjectionContext) throws -
             settings.apiKeyHelper = try context.secretHelperCommand(name)
             settings.env[key] = ""
         } else {
-            guard !raw.contains("${secret:") else { throw AgentMuxError.keyOnCommandLine }
+            guard !SecretReference.containsMarker(in: raw) else { throw AgentMuxError.keyOnCommandLine }
             settings.env[key] = raw
         }
     }
@@ -84,12 +84,4 @@ func buildClaudeInjection(_ config: AgentConfig, _ context: InjectionContext) th
         args.insert(contentsOf: ["--settings", String(decoding: data, as: UTF8.self)], at: 0)
     }
     return Injection(args: args, env: try context.resolver.resolve(config.env))
-}
-
-/// The name in a value that is exactly one secret reference, e.g. `${secret:key}`.
-func wholeSecretReference(_ raw: String) -> String? {
-    guard raw.hasPrefix("${secret:"), raw.hasSuffix("}") else { return nil }
-    let name = raw.dropFirst("${secret:".count).dropLast()
-    guard !name.isEmpty, !name.contains("{"), !name.contains("}") else { return nil }
-    return String(name)
 }

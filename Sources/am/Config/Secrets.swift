@@ -1,6 +1,35 @@
 import Darwin
 import Foundation
 
+/// One reference in a template, with its range in the original string.
+struct SecretReference {
+    private static let marker = "${secret:"
+
+    let name: String
+    let range: Range<String.Index>
+
+    static func template(for name: String) -> String {
+        marker + name + "}"
+    }
+
+    /// Also matches unfinished references, which must be refused in argv.
+    static func containsMarker(in raw: String) -> Bool {
+        raw.contains(marker)
+    }
+
+    /// Find the next reference without looking up its value.
+    static func first(in raw: Substring) throws -> SecretReference? {
+        guard let opening = raw.range(of: marker) else { return nil }
+        guard let closing = raw[opening.upperBound...].firstIndex(of: "}") else {
+            throw AgentMuxError("A ${secret:...} reference in the config is never closed")
+        }
+        return SecretReference(
+            name: String(raw[opening.upperBound..<closing]),
+            range: opening.lowerBound..<raw.index(after: closing)
+        )
+    }
+}
+
 /// Expands `${secret:NAME}` references and remembers every secret value it
 /// handed out, so the caller can mask them before printing anything and refuse
 /// to put them on a command line.
@@ -25,15 +54,10 @@ final class SecretResolver {
         var result = ""
         var rest = Substring(raw)
 
-        while let range = rest.range(of: "${secret:") {
-            result += rest[rest.startIndex..<range.lowerBound]
-            let afterOpen = rest[range.upperBound...]
-            guard let close = afterOpen.firstIndex(of: "}") else {
-                throw AgentMuxError("A ${secret:...} reference in the config is never closed")
-            }
-            let name = String(afterOpen[afterOpen.startIndex..<close])
-            result += try value(of: name)
-            rest = afterOpen[afterOpen.index(after: close)...]
+        while let reference = try SecretReference.first(in: rest) {
+            result += rest[..<reference.range.lowerBound]
+            result += try value(of: reference.name)
+            rest = rest[reference.range.upperBound...]
         }
 
         return result + rest
@@ -79,13 +103,21 @@ final class SecretResolver {
 func secretReferences(in raw: String) -> [String] {
     var names: [String] = []
     var rest = Substring(raw)
-    while let range = rest.range(of: "${secret:") {
-        let afterOpen = rest[range.upperBound...]
-        guard let close = afterOpen.firstIndex(of: "}") else { break }
-        names.append(String(afterOpen[afterOpen.startIndex..<close]))
-        rest = afterOpen[afterOpen.index(after: close)...]
+    // Retain the complete references even if a later one is unfinished.
+    while let reference = try? SecretReference.first(in: rest) {
+        names.append(reference.name)
+        rest = rest[reference.range.upperBound...]
     }
     return names
+}
+
+/// The name in a value that is exactly one secret reference, e.g. `${secret:key}`.
+func wholeSecretReference(_ raw: String) -> String? {
+    guard let reference = try? SecretReference.first(in: raw[...]),
+          reference.range == raw.startIndex..<raw.endIndex,
+          !reference.name.isEmpty, !reference.name.contains("{")
+    else { return nil }
+    return reference.name
 }
 
 enum SecretStore {

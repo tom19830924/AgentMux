@@ -18,7 +18,7 @@ struct GatewayConnection: Codable, Equatable {
                 throw AgentMuxError("Gateway \"\(gatewayID)\" needs a valid baseURL")
             }
         }
-        if let secretName, wholeSecretReference("${secret:\(secretName)}") != secretName {
+        if let secretName, wholeSecretReference(SecretReference.template(for: secretName)) != secretName {
             throw AgentMuxError("Gateway \"\(gatewayID)\" has an invalid secretName")
         }
     }

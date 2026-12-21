@@ -8,6 +8,7 @@ import Testing
 final class ScriptedPrompter: Prompter {
     private(set) var asked: [String] = []
     private(set) var offered: [String: [Choice]] = [:]
+    private(set) var initialSelections: [String: String] = [:]
     private var queue: [String]
 
     init(_ answers: [String]) { self.queue = answers }
@@ -32,6 +33,7 @@ final class ScriptedPrompter: Prompter {
 
     func select(_ message: String, _ choices: [Choice], initial: String?) throws -> String {
         offered[message] = choices
+        initialSelections[message] = initial
         let answer = try take(message)
         guard let match = choices.first(where: { $0.value == answer || $0.label.contains(answer) })
         else {

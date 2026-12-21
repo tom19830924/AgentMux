@@ -157,16 +157,14 @@ private func chooseGateway(
 private func chooseKey(
     initial: String, config: GatewayFile, paths: ProjectPaths, ui: Prompter
 ) throws -> String {
-    let stored = try SecretStore.load(paths.secretsFile)
-    let referenced = config.gateways.flatMap { $0.agents.values.flatMap(secretReferencesIn) }
-    let known = Set(stored.keys).union(referenced).sorted()
+    let catalog = try SecretCatalog(config: config, secretsFile: paths.secretsFile)
 
     return try ui.select(
         "Which key?",
-        known.map { name in
+        catalog.entries.map { entry in
             Choice(
-                value: name, label: name,
-                hint: stored[name] != nil ? nil : "Referenced, but has no value yet"
+                value: entry.name, label: entry.name,
+                hint: entry.isStored ? nil : "Referenced, but has no value yet"
             )
         },
         initial: initial
