@@ -40,7 +40,8 @@ func runCommand(agentId: String, options: RunOptions, prompter: Prompter) throws
                 for: gateway, config: gateway.agents[agent.id]!,
                 colour: ProcessInfo.processInfo.environment["NO_COLOR"] == nil
             )
-            : nil
+            : nil,
+        claudeSettingsFile: paths.claudeSettingsFile
     ) { name in
         // Fail here rather than letting the agent start and its helper fail
         // later, where the error would be buried inside the agent's own output.

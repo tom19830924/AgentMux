@@ -2,19 +2,19 @@
 
 更新於 2026-12-21 · [使用說明](README.md) · [開發規範](AGENTS.md) · [建置與發布](CONTRIBUTING.md)
 
-**下一步是 Phase 3 的 #09。** 驗證 Claude 的官方登入、需金鑰與免金鑰第三方端點在 CLI 和 Extension 的切換行為。第一個建議新增的功能是 `am doctor`，讓使用者在啟動 Agent 前就能知道哪裡需要修正。
+**下一步是 Phase 4 的 #06。** 評估 Codex `-c` 參數棄用後的相容性。第一個建議新增的功能是 `am doctor`，讓使用者在啟動 Agent 前就能知道哪裡需要修正。
 
 ## 進度與交付順序
 
 | 階段 | 使用者能得到什麼 | 狀態 |
 | --- | --- | --- |
 | 1–2 | 分開管理兩個 Agent 的設定，降低金鑰外洩與檔案遭覆蓋的風險 | 已實作並提交 |
-| 3–4 | 切換登入方式時不會選錯金鑰，升級 Codex 後有明確的相容性判斷 | Phase 3 進行中，已完成 3/4 |
+| 3–4 | 切換登入方式時不會選錯金鑰，升級 Codex 後有明確的相容性判斷 | Phase 3 本機設定測試完成，Phase 4 待開發 |
 | 5–6 | 各指令對金鑰與設定的解讀一致，可接著開發本機診斷與金鑰更新 | 待開發 |
 | 7–9 | 新增、啟動、預覽及套用編輯器設定時，沿用相同的規則 | 待開發 |
 | 10–12 | 參數、終端機與測試行為更可預期 | 待開發 |
 
-**目前基準**　Phase 1 已提交於 `492479a`，Phase 2 與 Phase 3 的 #04、#05 已提交於 `3a0166f`。#07 已在本機工作區完成，最近一次完整測試為 29 個 Suite、195 個測試全數通過。勾選表示已實作並驗證，發布狀態以 Git tag 為準。
+**目前基準**　Phase 1 已提交於 `492479a`，Phase 2 與 Phase 3 的 #04、#05 已提交於 `3a0166f`，#07 已提交於 `062d5ec`。#09 已在本機工作區完成設定層的修正與測試，最近一次完整測試為 29 個 Suite、199 個測試全數通過。勾選表示已實作並通過本機測試，發布狀態以 Git tag 為準。
 
 原清單共 34 項，保留相同編號方便追蹤。Phase 1 早於清單建立。下方按建議執行順序排列，純整理工作可以跟著相關功能一起做，不必等所有重構結束才交付新功能。
 
@@ -36,9 +36,9 @@ Phase 1 已將 Claude、Codex 各自的設定產生與注入邏輯分開。共�
 - [x] **#04 修正 Extension 預選金鑰**　`am extension` 只依 `ANTHROPIC_AUTH_TOKEN` 的完整金鑰引用決定是否詢問及預選哪把金鑰。一般環境變數的引用不會觸發選單，使用者仍可手動改選。
 - [x] **#05 修正 Codex 官方登入**　選擇官方登入後跳過金鑰選單。新增或覆寫 Gateway 時都不新增、清空或刪除金鑰。
 - [x] **#07 統一 Wire API**　移除自訂 Codex Gateway 的 API 格式選單，新增或覆寫時自動使用 `responses`。既有 Gateway 保留原設定，讓使用者在服務商支援 Responses API 時重新設定。
-- [ ] **#09 驗證 Claude 登入切換**　釐清 CLI 未傳入 `apiKeyHelper` 與 Extension 清空 helper 的差異。分開測試官方登入、需金鑰及免金鑰的第三方端點。保護使用者自訂的 helper。
+- [x] **#09 驗證 Claude 登入切換**　官方登入的 CLI 與 Extension 都明確覆寫 `apiKeyHelper` 為空字串。免金鑰的第三方端點會停用先前由 `am extension` 設定的本機 helper，保留使用者自行設定的 helper。CLI 只影響當次啟動。本機設定測試涵蓋官方登入、需金鑰及免金鑰三種情境。
 
-**下一個 TDD 循環**　在 [InjectionTests.swift](Tests/amTests/InjectionTests.swift) 與 [ExtensionCommandTests.swift](Tests/amTests/ExtensionCommandTests.swift) 分別驗證官方登入、需金鑰及免金鑰第三方端點的設定，確認切換時如何處理既有的 `apiKeyHelper`。依實際 Claude Code 行為及回歸測試決定修正方式。
+**驗證依據與限制**　Claude Code 官方文件說明 `--settings` 可覆寫一般設定檔中的值，且金鑰 helper 的優先順序高於帳號登入。空字串沿用既有 Extension 的停用方式。測試使用假 Agent、暫存專案及假金鑰，驗證實際傳入的 JSON、設定檔內容與保留自訂 helper 的行為。實際 Claude 官方帳號登入、其他外部憑證來源及第三方服務商的端對端驗證仍待確認。參考 [設定優先順序](https://code.claude.com/docs/en/settings) 與 [登入驗證優先順序](https://code.claude.com/docs/en/authentication#authentication-precedence)。
 
 ### Phase 4 · Codex 相容性
 

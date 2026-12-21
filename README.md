@@ -142,6 +142,9 @@ am codex resume <id>
 | Claude Code | 用 `--settings` 傳入 JSON，優先於 `.claude/settings.json` | 需要金鑰時透過 `apiKeyHelper` 讀取 |
 | Codex CLI | 用 `-c` 指定 provider，優先於 `~/.codex/config.toml` | 透過 `env_key` 指定的環境變數讀取 |
 
+使用 `am claude` 切回官方登入時，會在當次啟動停用原有的金鑰讀取指令。
+切到免金鑰的第三方閘道時，會停用先前由 `am extension` 設定的金鑰指令，保留使用者自行設定的指令。
+
 如果以前替 Codex 閘道選過 `chat` 格式，請確認服務商支援 `/v1/responses`，
 再用 `am add` 選擇原有閘道並確認覆寫設定。
 
@@ -183,7 +186,9 @@ am extension
 - `env.ANTHROPIC_BASE_URL` 指定閘道網址。
 - `apiKeyHelper` 記錄取得金鑰的指令和金鑰名稱，實際金鑰仍放在 `.agentmux/secrets.json`。
 
-切回 Claude Code 自己的帳號登入時，`am` 會清空原有的 `apiKeyHelper`，並印出舊值。
+切回 Claude Code 自己的帳號登入時，`am` 會將 `apiKeyHelper` 設為空字串。
+切到免金鑰的第三方閘道時，只會清空之前由 `am extension` 設定的金鑰指令。
+如果清空了原有的指令，`am` 會印出舊值。
 寫入時會保留原有的權限規則、其他環境變數和縮排。如果檔案格式有誤，`am` 會停止並提示你修正。
 
 ## 本機安裝（Homebrew）

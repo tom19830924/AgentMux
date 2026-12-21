@@ -60,6 +60,8 @@ struct InjectionContext {
     /// this project has not asked for one. Built by the caller, which is the
     /// only place that knows which gateway was chosen.
     let statusLine: String?
+    /// The project's local Claude settings, used to identify a helper left by am extension.
+    var claudeSettingsFile: String? = nil
     /// Builds a shell command that prints the named secret, for an agent that
     /// can fetch its key on demand rather than being handed it up front.
     let secretHelperCommand: (String) throws -> String

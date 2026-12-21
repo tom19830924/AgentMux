@@ -45,17 +45,38 @@ struct ClaudeInjectionTests {
         #expect(!injection.args.joined(separator: " ").contains(TOKEN))
     }
 
-    @Test("Official mode neutralises with empty strings and no helper")
-    func officialNeutralises() throws {
-        let config = AgentConfig(settings: [
-            "ANTHROPIC_BASE_URL": "", "ANTHROPIC_AUTH_TOKEN": "",
-        ])
+    @Test("Official login overrides an inherited token and key helper",
+          arguments: [nil, ""] as [String?])
+    func officialNeutralises(token: String?) throws {
+        var config = AgentConfig(settings: ["ANTHROPIC_BASE_URL": ""])
+        config.settings?["ANTHROPIC_AUTH_TOKEN"] = token
         let injection = try buildClaudeInjection(config, context(resolver()))
         let payload = try JSONSerialization.jsonObject(
             with: Data(injection.args[1].utf8)) as! [String: Any]
 
         #expect((payload["env"] as! [String: String])["ANTHROPIC_BASE_URL"] == "")
-        #expect(payload["apiKeyHelper"] == nil)
+        #expect((payload["env"] as! [String: String])["ANTHROPIC_AUTH_TOKEN"] == "")
+        #expect(payload["apiKeyHelper"] as? String == "")
+    }
+
+    @Test("A keyless third-party gateway can retain a user-defined helper",
+          arguments: [nil, ""] as [String?])
+    func keylessThirdParty(token: String?) throws {
+        var config = AgentConfig(settings: ["ANTHROPIC_BASE_URL": "https://local.example.com"])
+        config.settings?["ANTHROPIC_AUTH_TOKEN"] = token
+        let settings = try claudeSettings(config, context(resolver()))
+        #expect(settings.env["ANTHROPIC_BASE_URL"] == "https://local.example.com")
+        #expect(settings.env["ANTHROPIC_AUTH_TOKEN"] == token)
+        #expect(settings.apiKeyHelper == nil)
+    }
+
+    @Test("An explicitly selected key still works with the official API endpoint")
+    func officialEndpointWithKey() throws {
+        let config = AgentConfig(settings: [
+            "ANTHROPIC_BASE_URL": "", "ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}",
+        ])
+        let settings = try claudeSettings(config, context(resolver()))
+        #expect(settings.apiKeyHelper == "am secret get my-gateway_key")
     }
 
     @Test("A missing key fails immediately")

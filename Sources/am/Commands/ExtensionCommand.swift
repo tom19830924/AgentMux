@@ -41,7 +41,7 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
 
     // Read before asking: refusing a file we cannot edit is worth doing before
     // the questions, not after them.
-    let existing = try readSettings(at: paths.claudeSettingsFile)
+    let existing = try readClaudeProjectSettings(at: paths.claudeSettingsFile)
     ui.intro("Write a gateway into \(relativeToCurrentDirectory(paths.claudeSettingsFile))")
     showCurrent(existing?.parsed, ui: ui)
 
@@ -70,24 +70,21 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
 
     // What the helper was, when this run is about to stop it fetching a key.
     // Printed where the change happens so the old value stays recoverable.
+    let existingHelper = existing?.parsed["apiKeyHelper"] as? String
     var cleared: String?
 
     if let key {
         guard let withHelper = JSONTextEdit.setString(
-            "am secret get \(key)", at: ["apiKeyHelper"], in: text
+            claudeExtensionHelperPrefix + key, at: ["apiKeyHelper"], in: text
         ) else { throw cannotEdit(paths) }
         text = withHelper
-    } else if isOwnLogin, let stale = existing?.parsed["apiKeyHelper"] as? String, !stale.isEmpty {
-        // Claude Code's own login, with a helper left from some other gateway.
-        // Left alone it would quietly keep winning — Claude Code's own advice
-        // for this state is to unset the setting. An empty command is how it
-        // reads "unset" (every site that reaches a helper first tests the
-        // value for truth), so this is the same replacement the base URL
-        // gets, not the deletion this command never does.
+    } else if isOwnLogin || existingHelper.map(isAgentMuxExtensionHelper) == true {
+        // Official login overrides inherited helpers, even if this file had no
+        // helper. A keyless third-party gateway only clears one written by am.
         guard let blanked = JSONTextEdit.setString("", at: ["apiKeyHelper"], in: text)
         else { throw cannotEdit(paths) }
         text = blanked
-        cleared = stale
+        if let existingHelper, !existingHelper.isEmpty { cleared = existingHelper }
     }
 
     // Claude may record a permission decision while the menu is open.
@@ -105,8 +102,10 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
         + ansi.dim("   the editor picks this up next time it starts"))
 
     if let cleared {
+        let reason = isOwnLogin ? "so this gateway uses Claude Code's own login"
+            : "because this gateway does not request an AgentMux key"
         ui.note(ansi.dim(
-            "Emptied apiKeyHelper so this gateway uses Claude Code's own login.\n"
+            "Emptied apiKeyHelper \(reason).\n"
                 + "It was: \(cleared)\n"
         ))
     }
@@ -114,35 +113,6 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
 }
 
 // MARK: Reading what is already there
-
-private struct Settings {
-    let text: String
-    let parsed: [String: Any]
-}
-
-/// Loads the file, or nothing when it does not exist yet. A file that cannot
-/// be edited safely stops the command rather than being overwritten: it holds
-/// approvals and permission rules that took the user real decisions to make.
-private func readSettings(at file: String) throws -> Settings? {
-    guard let data = try ProjectFile.readIfPresent(file) else { return nil }
-    let text = String(decoding: data, as: UTF8.self)
-
-    guard let object = try? JSONSerialization.jsonObject(with: data),
-          let parsed = object as? [String: Any]
-    else {
-        throw AgentMuxError(
-            "\(relativeToCurrentDirectory(file)) is not a JSON object",
-            hint: "Fix it by hand first; am will not overwrite a file it cannot read"
-        )
-    }
-    if let env = parsed["env"], !(env is [String: Any]) {
-        throw AgentMuxError(
-            "\(relativeToCurrentDirectory(file)) has an \"env\" that is not an object",
-            hint: "Fix it by hand first; am will not overwrite a file it cannot read"
-        )
-    }
-    return Settings(text: text, parsed: parsed)
-}
 
 private func showCurrent(_ parsed: [String: Any]?, ui: Prompter) {
     guard let parsed else { return }

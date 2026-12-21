@@ -304,9 +304,7 @@ struct ExtensionCommandTests {
         #expect((try parsed(paths)["env"] as? [String: Any])?["ANTHROPIC_BASE_URL"] as? String == "")
     }
 
-    /// Claude Code's own login fetches no key, so there is no key to pick and
-    /// no helper to write. Asking would offer an answer that is wrong whichever
-    /// one is chosen, and then write it down.
+    /// Claude Code's own login fetches no key, so there is no key to pick.
     @Test("The official gateway is not asked about a key")
     func officialGatewaySkipsTheKey() throws {
         let paths = try project()
@@ -314,8 +312,7 @@ struct ExtensionCommandTests {
         _ = try extensionCommand(paths: paths, prompter: prompter)
 
         #expect(prompter.asked == ["Which gateway?"])
-        #expect(try parsed(paths)["apiKeyHelper"] == nil)
-        #expect(!(try read(paths)).contains("apiKeyHelper"))
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "")
     }
 
     /// A helper left from an earlier gateway would quietly keep winning over
@@ -335,12 +332,9 @@ struct ExtensionCommandTests {
         #expect((try read(paths)).contains("apiKeyHelper"))
     }
 
-    /// Emptying is driven by the gateway being the sign-in one, not by it
-    /// happening to name no key. A third-party endpoint reached without a key
-    /// in `gateways.json` is still a third-party endpoint, and whatever helper
-    /// is feeding it is the user's business.
-    @Test("A third-party gateway that names no key leaves the helper alone")
-    func keylessThirdPartyKeepsTheHelper() throws {
+    @Test("A keyless third-party gateway clears AgentMux helpers and preserves custom helpers",
+          arguments: ["am secret get previous_key", "/opt/my-own-script.sh", "am secret get previous_key && /opt/my-own-script.sh"])
+    func keylessThirdPartyKeepsTheHelper(helper: String) throws {
         let paths = try projectFixture(
             gateways: GatewayFile(version: 1, gateways: [
                 Gateway(id: "local", label: nil, agents: [
@@ -351,18 +345,25 @@ struct ExtensionCommandTests {
             ]),
             secrets: [:]
         )
-        try write(#"{"apiKeyHelper": "/opt/my-own-script.sh"}"#, to: paths)
+        try write("{\"apiKeyHelper\": \"\(helper)\"}", to: paths)
 
-        _ = try extensionCommand(paths: paths, prompter: ScriptedPrompter(["local"]))
-        #expect(try parsed(paths)["apiKeyHelper"] as? String == "/opt/my-own-script.sh")
+        let ui = ScriptedPrompter(["local"])
+        #expect(try extensionCommand(paths: paths, prompter: ui) == 0)
+        #expect(ui.asked == ["Which gateway?"])
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == (helper == "am secret get previous_key" ? "" : helper))
     }
 
-    /// Nothing to empty: a file that never had one does not gain an empty one.
-    @Test("The official gateway adds no helper to a file without one")
-    func officialGatewayAddsNoEmptyHelper() throws {
+    @Test("The official gateway overrides a lower-priority project helper")
+    func officialGatewayOverridesProjectHelper() throws {
         let paths = try project()
+        let shared = URL(fileURLWithPath: paths.claudeSettingsFile).deletingLastPathComponent()
+            .appendingPathComponent("settings.json")
+        try FileManager.default.createDirectory(at: shared.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = Data(#"{"apiKeyHelper":"/opt/my-own-script.sh"}"#.utf8)
+        try original.write(to: shared)
         _ = try extensionCommand(paths: paths, prompter: ScriptedPrompter(["anthropic"]))
-        #expect(!(try read(paths)).contains("apiKeyHelper"))
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "")
+        #expect(try Data(contentsOf: shared) == original)
     }
 
     /// One endpoint is often reached with several keys, so the key is asked

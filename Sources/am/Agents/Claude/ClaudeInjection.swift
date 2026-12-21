@@ -57,6 +57,19 @@ func claudeSettings(_ config: AgentConfig, _ context: InjectionContext) throws -
         }
     }
 
+    if settings.apiKeyHelper == nil, let baseURL = settings.env["ANTHROPIC_BASE_URL"] {
+        if baseURL.isEmpty {
+            // Official login overrides a lower-priority helper for this launch.
+            settings.env["ANTHROPIC_AUTH_TOKEN"] = ""
+            settings.apiKeyHelper = ""
+        } else if let file = context.claudeSettingsFile,
+                  let helper = try readClaudeProjectSettings(at: file)?.parsed["apiKeyHelper"] as? String,
+                  isAgentMuxExtensionHelper(helper) {
+            // A keyless gateway must not send the editor's previous AgentMux key.
+            settings.apiKeyHelper = ""
+        }
+    }
+
     settings.statusLine = context.statusLine
     return settings
 }
