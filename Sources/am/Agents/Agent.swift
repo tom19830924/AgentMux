@@ -1,6 +1,6 @@
 import Foundation
 
-enum GatewayMode: String {
+enum GatewayMode {
     /// A third-party endpoint, reached through a base URL.
     case custom
     /// The agent's own login; AgentMux only cancels what the project pins.
@@ -20,7 +20,7 @@ struct WizardAnswers {
     }
 }
 
-/// Turns the wizard's answers into the agent block written to gateways.json.
+/// Turns a gateway connection into the settings and arguments an agent needs.
 func buildAgentConfig(_ answers: WizardAnswers) -> AgentConfig {
     switch answers.agent {
     case .claude: buildClaudeConfig(answers)
@@ -86,6 +86,10 @@ enum Agent: String, CaseIterable {
         case .claude: "anthropic"
         case .codex: "openai"
         }
+    }
+
+    static func officialAgent(forGatewayID id: String) -> Agent? {
+        allCases.first { $0.officialId == id }
     }
 
     /// One line shown by `am --help` explaining how this agent receives the gateway.

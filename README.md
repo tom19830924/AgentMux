@@ -28,12 +28,16 @@ brew upgrade tom19830924/tap/am
 
 ## 第一次使用
 
-在想使用 AgentMux 的專案根目錄執行 `am init`，跟著選單設定第一個閘道。
+在想使用 AgentMux 的專案根目錄執行 `am init`，跟著選單設定第一個閘道。之後可以用 `am add` 新增閘道或 Agent。
 
-1. 選擇 Claude Code 或 Codex CLI。
-2. 選擇使用 CLI 自己的帳號登入，或連到第三方閘道。
-3. 如果選第三方閘道，輸入名稱和服務商提供的 Base URL。
-4. 選擇要用的 API 金鑰。可以輸入新金鑰、沿用已有的金鑰，或選 `No key needed` 使用帳號登入。選擇 Codex 官方登入時會直接跳過這個步驟。
+1. 選擇 `Add a new gateway` 並輸入閘道名稱。
+2. 輸入服務商提供的 Base URL。
+3. 選擇要用的 API 金鑰。新增閘道時預選 `Enter a new key`，按 Enter 後輸入金鑰名稱及內容。也可以沿用已有金鑰，或選 `No key needed`。
+4. 選擇 Claude Code 或 Codex CLI。
+
+如果閘道已經存在，執行 `am add` 選擇它，再選擇尚未加入的 Agent 即可。原有的 Base URL 和金鑰會自動沿用。
+
+如果要使用 CLI 自己的官方帳號，在第一步選擇 `Use official login`，接著直接選擇 Agent 即可。已設定的官方登入會從新增選單隱藏，兩個官方登入都設定完成後，就不會再顯示 `Use official login`。
 
 Base URL 請照服務商文件填寫。CLI 會自行接上請求路徑，第三方閘道必須支援對應的 API。
 
@@ -53,6 +57,7 @@ am --dry-run codex
 
 ```sh
 am add                    # 新增閘道，或讓既有閘道支援另一個 Agent
+am delete                 # 刪除閘道或個別 Agent 設定，保留 API 金鑰
 am ls                     # 列出這個專案的閘道、支援的 Agent 和金鑰狀態
 am claude                 # 從選單選擇閘道
 am -g my-gateway claude   # 指定閘道 ID，跳過選單
@@ -60,6 +65,9 @@ am --dry-run claude       # 預覽 Claude Code 的啟動設定
 am extension              # 設定 VS Code 的 Claude Code 擴充套件
 am --help                 # 查看完整用法
 ```
+
+執行 `am delete`，先選擇閘道，再選擇要移除的 Agent。選擇 `All agents` 或最後一個 Agent 時，確認後會刪除整個閘道。
+`secrets.json` 中的金鑰會全部保留，下次執行 `am add` 時仍可沿用。
 
 **`am` 的選項放在 Agent 名稱前面**，後面的參數會交給該 Agent。
 例如要接回先前的對話，兩個 CLI 各自沿用原本的寫法。
@@ -81,15 +89,14 @@ am codex resume <id>
 └── state.json      # 各 Agent 上次選擇的閘道，啟動時自動記錄
 ```
 
-同一個閘道可以同時支援 Claude Code 和 Codex，也可以共用一把金鑰。
-執行 `am add`，選擇另一個 Agent，再選既有的閘道和金鑰即可。
+同一個閘道可以同時支援 Claude Code 和 Codex，兩者會共用閘道的 Base URL 和金鑰。
 
 ### `am` 怎麼知道要連到哪裡？
 
 `am init` 和 `am add` 會把你在選單裡填的閘道設定寫進 `.agentmux/gateways.json`。
 **跟著選單設定好就能用，不需要自己寫 JSON。**
 
-假設你替 Claude Code 新增了一個叫 `my-gateway` 的閘道。下次執行 `am claude` 選它，
+假設你替 Claude Code 和 Codex 新增了一個叫 `my-gateway` 的閘道。下次執行 `am claude` 選它，
 或直接執行 `am -g my-gateway claude`，`am` 就會從這個檔案找到對應的網址和金鑰名稱。
 
 <details>
@@ -97,29 +104,40 @@ am codex resume <id>
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "gateways": [
     {
       "id": "my-gateway",
-      "agents": {
-        "claude": {
-          "settings": {
-            "ANTHROPIC_BASE_URL": "https://api.example.com",
-            "ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}"
-          }
-        }
-      }
+      "baseURL": "https://api.example.com",
+      "secretName": "my-gateway_key",
+      "agents": ["claude", "codex"]
     }
   ]
 }
 ```
 
 - `id` 是選單裡的閘道名稱，也是 `-g` 後面要填的值。
-- `agents.claude` 裡的設定會在啟動 Claude Code 時套用。
-- `ANTHROPIC_BASE_URL` 是服務商提供的網址。這裡用 `https://api.example.com` 示範。
-- `ANTHROPIC_AUTH_TOKEN` 裡的 `${secret:my-gateway_key}` 表示要到 `.agentmux/secrets.json` 讀取名為 `my-gateway_key` 的金鑰。
+- `baseURL` 是服務商提供的網址。
+- `secretName` 是 `.agentmux/secrets.json` 裡的金鑰名稱。
+- `agents` 列出這個閘道支援的 Agent。`am` 會自動產生對應的啟動參數。
+
+如果不同 Agent 需要各自的 URL 或金鑰，可使用 `agentOverrides`。每個覆寫項目有自己的 `baseURL` 與 `secretName`，省略 `secretName` 表示免金鑰。
+
+官方登入的閘道只需要 `id` 和 `agents`，格式如下。
+
+```json
+[
+  { "id": "anthropic", "agents": ["claude"] },
+  { "id": "openai", "agents": ["codex"] }
+]
+```
+
+`anthropic` 和 `openai` 是官方登入專用的名稱，各自只支援自家的 Agent。
+第三方閘道如需直接設定進階參數，可在 `agentConfigs` 中提供個別 Agent 的 `settings`、`args` 或 `env`。
 
 </details>
+
+新版僅支援 `gateways.json` 的 `version: 2` 格式。遇到舊版本時，`am` 會顯示版本錯誤，原本檔案仍會保留。
 
 ### 哪些檔案可以放進版控？
 

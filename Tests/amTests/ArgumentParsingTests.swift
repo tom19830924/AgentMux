@@ -150,7 +150,7 @@ struct ArgumentParsingTests {
     /// scan cannot simply stop at the first word that names one.
     @Test("A gateway named after an agent does not end am's arguments")
     func gatewayNamedLikeAnAgent() throws {
-        let paths = try projectFixture(gateways: GatewayFile(version: 1, gateways: [
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [
             Gateway(id: "claude", label: nil, agents: [
                 "claude": AgentConfig(settings: ["ANTHROPIC_BASE_URL": "https://named.example.com"]),
             ]),
@@ -162,7 +162,7 @@ struct ArgumentParsingTests {
     }
 
     private func launchable() throws -> ProjectPaths {
-        try projectFixture(gateways: GatewayFile(version: 1, gateways: [
+        try projectFixture(gateways: GatewayFile(gateways: [
             Gateway(id: "alpha", label: nil, agents: [
                 "claude": AgentConfig(settings: [:]),
                 "codex": AgentConfig(args: []),
@@ -187,7 +187,7 @@ struct ArgumentParsingTests {
     @Test("Cancelling with Ctrl-D exits 130")
     func cancellingExitsWith130() throws {
         let session = try TerminalSession(["init"], in: try scratchDirectory())
-        try session.wait(for: "Which agent?")
+        try session.wait(for: "Which gateway?")
         session.sendByte(0x04)
         #expect(try session.waitUntilExit() == 130)
     }

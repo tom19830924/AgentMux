@@ -25,7 +25,7 @@ struct ListStateTests {
 
     @Test("A label is shown with its id, which -g needs")
     func labelAndIdAreBothShown() throws {
-        let paths = try projectFixture(gateways: GatewayFile(version: 1, gateways: [
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [
             Gateway(id: "alpha", label: "My Gateway", agents: [
                 "claude": AgentConfig(settings: [:]),
             ]),
@@ -37,7 +37,7 @@ struct ListStateTests {
 
     @Test("A gateway needing no key says so")
     func noKeyNeeded() throws {
-        let paths = try projectFixture(gateways: GatewayFile(version: 1, gateways: [
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [
             Gateway(id: "official", label: nil, agents: [
                 "claude": AgentConfig(settings: ["ANTHROPIC_BASE_URL": ""]),
             ]),

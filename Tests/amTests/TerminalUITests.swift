@@ -12,9 +12,7 @@ struct TerminalUITests {
     private func sessionAtKeyPrompt() throws -> (TerminalSession, String) {
         let root = try scratchDirectory()
         let session = try TerminalSession(["init"], in: root)
-        try session.wait(for: "Which agent?")
-        session.send("\r")
-        try session.wait(for: "Connect to what?")
+        try session.wait(for: "Which gateway?")
         session.send("\r")
         try session.wait(for: "Gateway name")
         session.send("acme\r")
@@ -58,7 +56,7 @@ struct TerminalUITests {
     func cursorComesBackAfterInterrupt() throws {
         let root = try scratchDirectory()
         let session = try TerminalSession(["init"], in: root)
-        try session.wait(for: "Which agent?")
+        try session.wait(for: "Which gateway?")
         #expect(session.raw.contains("\u{1B}[?25l"))  // the menu hid the cursor
 
         session.clearCapture()
@@ -70,7 +68,7 @@ struct TerminalUITests {
     func interruptLeavesNothing() throws {
         let root = try scratchDirectory()
         let session = try TerminalSession(["init"], in: root)
-        try session.wait(for: "Which agent?")
+        try session.wait(for: "Which gateway?")
         session.interrupt()
         _ = try session.waitUntilExit()
 
@@ -81,6 +79,9 @@ struct TerminalUITests {
     func fullRunThroughARealTerminal() throws {
         let (session, root) = try sessionAtKeyPrompt()
         session.send("sk-live\r")
+        try session.wait(for: "Which agent?")
+        #expect(!FileManager.default.fileExists(atPath: ProjectPaths(root: root).directory))
+        session.send("\r")
         try session.wait(for: "Ready")
         #expect(try session.waitUntilExit() == 0)
 
@@ -93,18 +94,18 @@ struct TerminalUITests {
     func codexAPIShape() throws {
         let root = try scratchDirectory()
         let session = try TerminalSession(["init"], in: root)
-        try session.wait(for: "Which agent?")
-        session.send("j\r")
-        try session.wait(for: "Connect to what?")
+        try session.wait(for: "Which gateway?")
         session.send("\r")
         try session.wait(for: "Gateway name")
         session.send("acme\r")
         try session.wait(for: "Base URL")
         session.send("https://api.example.com/v1\r")
         try session.wait(for: "Which key?")
-        #expect(!session.plain.contains("API shape"))
+        session.send("j\r")
+        try session.wait(for: "Which agent?")
         session.send("j\r")
         try session.wait(for: "Ready")
+        #expect(!session.plain.contains("API shape"))
         #expect(try session.waitUntilExit() == 0)
 
         let config = try GatewayStore.load(ProjectPaths(root: root).configFile)
@@ -112,11 +113,50 @@ struct TerminalUITests {
         #expect(args?.contains("model_providers.acme.wire_api=\"responses\"") == true)
     }
 
+    @Test("A new gateway preselects a new key even when other keys exist")
+    func newGatewayDefaultsToNewKey() throws {
+        let paths = try projectFixture()
+        let session = try TerminalSession(["add"], in: paths.root)
+        try session.wait(for: "Which gateway?")
+        session.send("j\r")
+        try session.wait(for: "Gateway name")
+        session.send("new-gateway\r")
+        try session.wait(for: "Base URL")
+        session.send("https://api.example.com\r")
+        try session.wait(for: "Enter a new key")
+        #expect(session.plain.contains("❯ Enter a new key"))
+        session.interrupt()
+        _ = try session.waitUntilExit()
+    }
+
+    @Test("Adding to an existing gateway shows only the missing agent")
+    func existingGatewayOnlyAsksForAgent() throws {
+        let gateway = try connectedGateway(id: "alpha", baseURL: "https://api.example.com", secretName: "shared", agents: [.claude])
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [gateway]), secrets: ["shared": "fixture"])
+        let file = URL(fileURLWithPath: paths.secretsFile)
+        let originalSecrets = try Data(contentsOf: file)
+        let session = try TerminalSession(["add"], in: paths.root)
+        try session.wait(for: "Which gateway?")
+        session.clearCapture()
+        session.send("\r")
+        try session.wait(for: "Which agent?")
+        try session.wait(for: "Codex CLI")
+        #expect(!session.plain.contains("Claude Code"))
+        session.send("\r")
+        try session.wait(for: "Ready")
+        #expect(try session.waitUntilExit() == 0)
+        #expect(!session.plain.contains("Base URL"))
+        #expect(!session.plain.contains("Which key?"))
+        #expect(try GatewayStore.load(paths.configFile).gateway(id: "alpha")?.agents["codex"]?.env
+            == ["AGENTMUX_CODEX_KEY": "${secret:shared}"])
+        #expect(try Data(contentsOf: file) == originalSecrets)
+    }
+
     // MARK: Menu navigation
 
     private func menuSession() throws -> TerminalSession {
         let session = try TerminalSession(["init"], in: try scratchDirectory())
-        try session.wait(for: "Which agent?")
+        try session.wait(for: "Which gateway?")
         return session
     }
 
@@ -124,7 +164,7 @@ struct TerminalUITests {
     func arrowDownMovesTheSelection() throws {
         let session = try menuSession()
         session.send("\u{1B}[B\r")
-        try session.wait(for: "· Codex CLI")
+        try session.wait(for: "· Use official login")
         session.interrupt()
     }
 
@@ -133,7 +173,7 @@ struct TerminalUITests {
     func arrowUpWrapsAround() throws {
         let session = try menuSession()
         session.send("\u{1B}[A\r")
-        try session.wait(for: "· Codex CLI")
+        try session.wait(for: "· Use official login")
         session.interrupt()
     }
 
@@ -141,15 +181,13 @@ struct TerminalUITests {
     func viKeysMove() throws {
         let session = try menuSession()
         session.send("j\r")
-        try session.wait(for: "· Codex CLI")
+        try session.wait(for: "· Use official login")
         session.interrupt()
     }
 
     @Test("A rejected answer is explained and asked again")
     func validationAsksAgain() throws {
         let session = try menuSession()
-        session.send("\r")
-        try session.wait(for: "Connect to what?")
         session.send("\r")
         try session.wait(for: "Gateway name")
 
@@ -163,5 +201,18 @@ struct TerminalUITests {
         session.send("fine-name\r")
         try session.wait(for: "Base URL")
         session.interrupt()
+    }
+
+    @Test("Official gateway names are reserved", arguments: ["openai", "anthropic"])
+    func reservedOfficialGatewayName(name: String) throws {
+        let session = try menuSession()
+        session.send("\r")
+        try session.wait(for: "Gateway name")
+        session.send("\(name)\r")
+        try session.wait(for: "reserved for official login", timeout: 2)
+        session.send("custom-gateway\r")
+        try session.wait(for: "Base URL")
+        session.interrupt()
+        _ = try session.waitUntilExit()
     }
 }

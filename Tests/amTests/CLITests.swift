@@ -78,7 +78,7 @@ private func project() throws -> String {
     let paths = ProjectPaths(root: root)
     try FileManager.default.createDirectory(atPath: paths.directory, withIntermediateDirectories: true)
     try GatewayStore.save(
-        GatewayFile(version: 1, gateways: [
+        GatewayFile(gateways: [
             Gateway(id: "my-gateway", label: nil, agents: [
                 "claude": AgentConfig(settings: [
                     "ANTHROPIC_BASE_URL": "https://api.example.com",
@@ -124,9 +124,7 @@ struct CLITests {
     func switchesClaudeLogin() throws {
         let paths = ProjectPaths(root: try project())
         var config = try GatewayStore.load(paths.configFile)
-        config.gateways.append(Gateway(id: "anthropic", label: nil, agents: [
-            "claude": AgentConfig(settings: ["ANTHROPIC_BASE_URL": "", "ANTHROPIC_AUTH_TOKEN": ""]),
-        ]))
+        config.gateways.append(try officialGateway(.claude))
         try GatewayStore.save(config, to: paths.configFile)
 
         // The editor may have left its helper in the project's local settings.

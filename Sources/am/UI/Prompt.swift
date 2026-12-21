@@ -10,6 +10,12 @@ struct Choice {
     }
 }
 
+func gatewayChoice(_ gateway: Gateway) -> Choice {
+    let label = gateway.displayName == gateway.id ? gateway.id : "\(gateway.displayName) (\(gateway.id))"
+    let agents = gateway.agents.keys.sorted().joined(separator: ", ")
+    return Choice(value: gateway.id, label: label, hint: agents.isEmpty ? "No agents set up yet" : agents)
+}
+
 /// The questions the add wizard asks, behind a protocol so the flow can be
 /// driven by a script in tests instead of a terminal.
 protocol Prompter {

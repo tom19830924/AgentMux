@@ -35,7 +35,7 @@ struct RunCommandGuardTests {
     /// this agent" guard fires first and this path is never reached.
     @Test("The named gateway has no such agent")
     func gatewayMissingTheAgent() throws {
-        let paths = try projectFixture(gateways: GatewayFile(version: 1, gateways: [
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [
             Gateway(id: "alpha", label: nil, agents: ["claude": AgentConfig(settings: [:])]),
             Gateway(id: "beta", label: nil, agents: ["codex": AgentConfig(args: [])]),
         ]))
@@ -49,7 +49,7 @@ struct RunCommandGuardTests {
     /// how to pick a gateway instead of just failing.
     @Test("Without a terminal and without -g, it says to use -g")
     func noMenuWithoutATerminal() throws {
-        let paths = try projectFixture(gateways: GatewayFile(version: 1, gateways: [
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [
             Gateway(id: "alpha", label: nil, agents: ["claude": AgentConfig(settings: [:])]),
             Gateway(id: "beta", label: nil, agents: ["claude": AgentConfig(settings: [:])]),
         ]))
@@ -63,7 +63,7 @@ struct RunCommandGuardTests {
     @Test("A config that would leak a key to argv is refused")
     func refusesToPutAKeyOnTheCommandLine() throws {
         let paths = try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "leaky", label: nil, agents: [
                     "codex": AgentConfig(args: ["-c", "key=\"${secret:alpha_key}\""]),
                 ]),
@@ -80,7 +80,7 @@ struct RunCommandGuardTests {
           arguments: [true, false])
     func rejectsEscapedSecrets(dryRun: Bool) throws {
         let paths = try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "alpha", label: nil, agents: [
                     "claude": AgentConfig(settings: ["OTHER": "prefix=${secret:ref}"]),
                 ]),
@@ -99,7 +99,7 @@ struct RunCommandGuardTests {
     @Test("A secret with JSON metacharacters stays masked in an environment preview")
     func masksEnvironmentPreview() throws {
         let paths = try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "alpha", label: nil, agents: [
                     "codex": AgentConfig(env: ["AGENTMUX_CODEX_KEY": "${secret:ref}"]),
                 ]),
@@ -115,7 +115,7 @@ struct RunCommandGuardTests {
 
     @Test("Last time's gateway is preselected")
     func lastChoiceIsPreselected() throws {
-        let paths = try projectFixture(gateways: GatewayFile(version: 1, gateways: [
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [
             Gateway(id: "alpha", label: nil, agents: ["claude": AgentConfig(settings: [:])]),
             Gateway(id: "beta", label: nil, agents: ["claude": AgentConfig(settings: [:])]),
         ]))

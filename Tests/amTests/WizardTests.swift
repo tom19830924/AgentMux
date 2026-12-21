@@ -7,6 +7,7 @@ import Testing
 /// assert on the questions as well as the result.
 final class ScriptedPrompter: Prompter {
     private(set) var asked: [String] = []
+    private(set) var offered: [String: [Choice]] = [:]
     private var queue: [String]
 
     init(_ answers: [String]) { self.queue = answers }
@@ -30,6 +31,7 @@ final class ScriptedPrompter: Prompter {
     }
 
     func select(_ message: String, _ choices: [Choice], initial: String?) throws -> String {
+        offered[message] = choices
         let answer = try take(message)
         guard let match = choices.first(where: { $0.value == answer || $0.label.contains(answer) })
         else {
@@ -62,52 +64,56 @@ private func scratchProject(
     return paths
 }
 
-@Suite("Overwriting what is there")
-struct OverwriteTests {
+@Suite("Adding to an existing gateway")
+struct ExistingGatewayTests {
     private func existing() throws -> ProjectPaths {
         try scratchProject(
-            GatewayFile(version: 1, gateways: [
-                Gateway(id: "alpha", label: nil, agents: [
-                    "claude": AgentConfig(settings: ["ANTHROPIC_BASE_URL": "https://old.example.com"]),
-                ]),
+            GatewayFile(gateways: [
+                connectedGateway(id: "alpha", baseURL: "https://old.example.com", secretName: "alpha_key", agents: [.claude]),
             ]),
             secrets: ["alpha_key": "sk-old"]
         )
     }
 
-    @Test("An agent already set up asks before being replaced")
-    func asksBeforeOverwriting() throws {
+    @Test("An agent already set up is unavailable for addition")
+    func refusesExistingAgent() throws {
         let paths = try existing()
-        let ui = ScriptedPrompter(["claude", "A third-party gateway", "alpha", "Cancel"])
-        #expect(throws: (any Error).self) { try addCommand(paths: paths, prompter: ui) }
-        #expect(ui.asked.contains { $0.contains("already has claude set up") })
+        let file = URL(fileURLWithPath: paths.configFile)
+        let original = try Data(contentsOf: file)
+        let ui = ScriptedPrompter(["alpha", "claude"])
+        let error = #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: ui) }
+        #expect(error?.message.contains("Codex CLI") == true)
+        #expect(ui.asked == ["Which gateway?", "Which agent?"])
+        #expect(try Data(contentsOf: file) == original)
     }
 
-    /// Cancelling has to leave the old settings exactly as they were, or the
-    /// confirmation would be worse than useless.
-    @Test("Cancelling leaves the old settings exactly as they were")
+    @Test("Abandoning the agent selection leaves existing settings unchanged")
     func cancellingKeepsTheOldSettings() throws {
         let paths = try existing()
-        let ui = ScriptedPrompter(["claude", "A third-party gateway", "alpha", "Cancel"])
-        #expect(throws: (any Error).self) { try addCommand(paths: paths, prompter: ui) }
+        let file = URL(fileURLWithPath: paths.configFile)
+        let originalGateways = try Data(contentsOf: file)
+        let secrets = URL(fileURLWithPath: paths.secretsFile)
+        let originalSecrets = try Data(contentsOf: secrets)
+        let ui = ScriptedPrompter(["alpha"])
+        #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: ui) }
 
-        let config = try GatewayStore.load(paths.configFile)
-        let settings = config.gateway(id: "alpha")?.agents["claude"]?.settings
-        #expect(settings?["ANTHROPIC_BASE_URL"] == "https://old.example.com")
+        #expect(ui.asked == ["Which gateway?", "Which agent?"])
+        #expect(try Data(contentsOf: file) == originalGateways)
+        #expect(try Data(contentsOf: secrets) == originalSecrets)
     }
 
-    @Test("Replacing writes the new settings")
-    func overwritingReplacesThem() throws {
+    @Test("Adding another agent leaves the original agent using its original connection")
+    func addingPreservesOriginal() throws {
         let paths = try existing()
-        let ui = ScriptedPrompter([
-            "claude", "A third-party gateway", "alpha", "Replace it",
-            "https://new.example.com", "Reuse alpha_key",
-        ])
+        let original = try GatewayStore.load(paths.configFile).gateway(id: "alpha")
+        let ui = ScriptedPrompter(["alpha", "codex"])
         #expect(try addCommand(paths: paths, prompter: ui) == 0)
 
-        let config = try GatewayStore.load(paths.configFile)
-        let settings = config.gateway(id: "alpha")?.agents["claude"]?.settings
-        #expect(settings?["ANTHROPIC_BASE_URL"] == "https://new.example.com")
+        let gateway = try GatewayStore.load(paths.configFile).gateway(id: "alpha")
+        #expect(gateway?.agents["claude"] == original?.agents["claude"])
+        #expect(gateway?.sharedConnection == original?.sharedConnection)
+        #expect(gateway?.agents["codex"]?.env == ["AGENTMUX_CODEX_KEY": "${secret:alpha_key}"])
+        #expect(ui.asked == ["Which gateway?", "Which agent?"])
     }
 }
 
@@ -126,13 +132,13 @@ struct AbortTests {
         // Answers run out at "Paste the value …": the script ends mid-wizard, the
         // same place an interrupted run would stop.
         let ui = ScriptedPrompter([
-            "claude", "A third-party gateway", "my-gateway",
-            "https://api.example.com", "Enter a new key", "my-gateway_key",
+            "Add a new gateway", "my-gateway", "https://example.com", "Enter a new key", "my-gateway_key",
         ])
 
         #expect(throws: (any Error).self) {
             try addCommand(paths: paths, prompter: ui, creatingProject: true)
         }
+        #expect(ui.asked.last == "Paste the value for my-gateway_key")
         #expect(!FileManager.default.fileExists(atPath: paths.directory))
     }
 
@@ -142,11 +148,11 @@ struct AbortTests {
     func abortedSecretIsNotStored() throws {
         let paths = try scratchProject()
         let ui = ScriptedPrompter([
-            "claude", "A third-party gateway", "my-gateway",
-            "https://api.example.com", "Enter a new key", "my-gateway_key",
+            "Add a new gateway", "my-gateway", "https://example.com", "Enter a new key", "my-gateway_key", "fixture",
         ])
 
         #expect(throws: (any Error).self) { try addCommand(paths: paths, prompter: ui) }
+        #expect(ui.asked.last == "Which agent?")
         #expect(try SecretStore.load(paths.secretsFile).isEmpty)
         #expect(try GatewayStore.load(paths.configFile).gateways.isEmpty)
     }
@@ -154,10 +160,10 @@ struct AbortTests {
     @Test("Abandoning touches nothing that was already there")
     func existingConfigSurvives() throws {
         let paths = try scratchProject(
-            GatewayFile(version: 1, gateways: [Gateway(id: "keep", label: nil, agents: [:])]),
+            GatewayFile(gateways: [Gateway(id: "keep", label: nil, agents: [:])]),
             secrets: ["old_key": "sk-old"]
         )
-        let ui = ScriptedPrompter(["claude", "A third-party gateway", "Add a new gateway", "later"])
+        let ui = ScriptedPrompter(["Add a new gateway", "later"])
 
         #expect(throws: (any Error).self) { try addCommand(paths: paths, prompter: ui) }
         #expect(try GatewayStore.load(paths.configFile).gateways.map(\.id) == ["keep"])
@@ -174,7 +180,7 @@ struct InitSecretTests {
     }
 
     private func setup(_ choice: [String], in paths: ProjectPaths) throws {
-        let ui = ScriptedPrompter(["claude", "custom", "alpha", "https://example.com"] + choice)
+        let ui = ScriptedPrompter(["Add a new gateway", "alpha", "https://example.com"] + choice + ["claude"])
         _ = try addCommand(paths: paths, prompter: ui, creatingProject: true)
     }
 
@@ -249,7 +255,7 @@ struct GatewayWriteTests {
         // Simulate a conflicting path appearing after init checked for a config.
         try manager.createDirectory(atPath: paths.configFile, withIntermediateDirectories: true)
         let choice = addKey ? ["Enter a new key", "extra", "fixture"] : ["No key needed"]
-        let ui = ScriptedPrompter(["claude", "custom", "alpha", "https://example.com"] + choice)
+        let ui = ScriptedPrompter(["Add a new gateway", "alpha", "https://example.com"] + choice + ["claude"])
         #expect(throws: (any Error).self) {
             try addCommand(paths: paths, prompter: ui, creatingProject: true)
         }
@@ -262,7 +268,7 @@ struct GatewayWriteTests {
     func concurrentInit() throws {
         let paths = ProjectPaths(root: try scratchDirectory())
         let ui = ScriptedPrompter([
-            "claude", "custom", "alpha", "https://example.com", "Enter a new key", "extra", "fixture",
+            "Add a new gateway", "alpha", "https://example.com", "Enter a new key", "extra", "fixture", "claude",
         ])
         ui.beforeLastAnswer = {
             try FileManager.default.createDirectory(atPath: paths.directory, withIntermediateDirectories: true)
@@ -283,7 +289,7 @@ struct GatewayWriteTests {
         let original = Data(#"{ "shared" : "before" }"#.utf8)
         try original.write(to: file)
         let ui = ScriptedPrompter([
-            "claude", "custom", "alpha", "https://example.com", "Enter a new key", name, "after",
+            "Add a new gateway", "alpha", "https://example.com", "Enter a new key", name, "after", "claude",
         ])
         let manager = FileManager.default
         ui.beforeLastAnswer = {
@@ -296,6 +302,61 @@ struct GatewayWriteTests {
         let attributes = try manager.attributesOfItem(atPath: paths.secretsFile)
         #expect(attributes[.posixPermissions] as? Int == 0o600)
     }
+
+    @Test("Adding an agent preserves a deletion made while the wizard is open")
+    func preservesConcurrentDeletion() throws {
+        let keep = try connectedGateway(id: "keep", baseURL: "https://example.com/v1", agents: [.claude])
+        let removed = Gateway(id: "removed", label: nil, agents: ["claude": AgentConfig(settings: [:])])
+        let paths = try scratchProject(GatewayFile(gateways: [keep, removed]))
+        let ui = ScriptedPrompter(["keep", "codex"])
+        ui.beforeLastAnswer = {
+            try GatewayStore.save(GatewayFile(gateways: [keep]), to: paths.configFile)
+        }
+
+        #expect(try addCommand(paths: paths, prompter: ui) == 0)
+        let latest = try GatewayStore.load(paths.configFile)
+        #expect(latest.gateways.map(\.id) == ["keep"])
+        #expect(latest.gateway(id: "keep")?.agents["claude"] == keep.agents["claude"])
+        #expect(latest.gateway(id: "keep")?.agents["codex"]?.args?
+            .contains("model_provider=\"keep\"") == true)
+    }
+
+    @Test("A changed or deleted target is not overwritten or recreated", arguments: [true, false])
+    func refusesChangedTarget(deleted: Bool) throws {
+        let target = try connectedGateway(id: "alpha", baseURL: "https://example.com/v1", secretName: "shared", agents: [.claude])
+        let paths = try scratchProject(GatewayFile(gateways: [target]), secrets: ["shared": "fixture"])
+        let file = URL(fileURLWithPath: paths.secretsFile)
+        let originalSecrets = try Data(contentsOf: file)
+        var changed = GatewayFile(gateways: [target])
+        if deleted {
+            changed.gateways.removeAll()
+        } else {
+            changed.gateways[0].label = "Reconfigured"
+        }
+        let ui = ScriptedPrompter(["alpha", "codex"])
+        ui.beforeLastAnswer = { try GatewayStore.save(changed, to: paths.configFile) }
+
+        let error = #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: ui) }
+        #expect(error?.message.contains("changed") == true)
+        #expect(try GatewayStore.load(paths.configFile) == changed)
+        #expect(try Data(contentsOf: file) == originalSecrets)
+    }
+
+    @Test("A gateway created by another writer is not replaced and the pending key is rolled back")
+    func refusesConcurrentCreation() throws {
+        let paths = try scratchProject(secrets: ["shared": "fixture"])
+        let file = URL(fileURLWithPath: paths.secretsFile)
+        let originalSecrets = try Data(contentsOf: file)
+        let created = try connectedGateway(id: "alpha", baseURL: "https://other.example.com", agents: [.claude])
+        let latest = GatewayFile(gateways: [created])
+        let ui = ScriptedPrompter(["Add a new gateway", "alpha", "https://example.com/v1", "Enter a new key", "extra", "new fixture", "codex"])
+        ui.beforeLastAnswer = { try GatewayStore.save(latest, to: paths.configFile) }
+
+        let error = #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: ui) }
+        #expect(error?.message.contains("changed") == true)
+        #expect(try GatewayStore.load(paths.configFile) == latest)
+        #expect(try Data(contentsOf: file) == originalSecrets)
+    }
 }
 
 @Suite("Wizard: first run")
@@ -304,16 +365,18 @@ struct FirstRunTests {
     func firstGateway() throws {
         let paths = try scratchProject()
         let ui = ScriptedPrompter([
-            "claude",                   // which agent
-            "custom",                   // where to connect
+            "Add a new gateway",        // where to connect
             "my-gateway",               // gateway name
             "https://api.example.com",  // base URL
             "Enter a new key",          // where the key comes from
             "",                         // keep the default name, my-gateway_key
             "sk-real-token-value",      // the key itself
+            "claude",                   // which agent
         ])
 
         #expect(try addCommand(paths: paths, prompter: ui) == 0)
+        #expect(ui.asked == ["Which gateway?", "Gateway name", "Base URL", "Which key?",
+            "Name for this key (the key name inside secrets.json)", "Paste the value for my-gateway_key", "Which agent?"])
 
         let config = try GatewayStore.load(paths.configFile)
         let claude = config.gateway(id: "my-gateway")?.agents["claude"]
@@ -325,38 +388,57 @@ struct FirstRunTests {
         #expect(try SecretStore.load(paths.secretsFile) == ["my-gateway_key": "sk-real-token-value"])
     }
 
-    @Test("The official choice asks for neither name nor base URL")
+    @Test("The official Claude choice skips the gateway name, key and URL")
     func officialNeedsNoName() throws {
-        let paths = try scratchProject()
-        let ui = ScriptedPrompter(["claude", "official", "No key needed", ""])
+        let paths = try scratchProject(secrets: ["shared": "fixture"])
+        let secrets = URL(fileURLWithPath: paths.secretsFile)
+        let original = try Data(contentsOf: secrets)
+        let ui = ScriptedPrompter(["Use official login", "claude"])
 
         #expect(try addCommand(paths: paths, prompter: ui) == 0)
-        #expect(!ui.asked.contains { $0.contains("Gateway name") })
-        #expect(!ui.asked.contains { $0.contains("Base URL") })
+        #expect(ui.asked == ["Which gateway?", "Which agent?"])
+        #expect(try Data(contentsOf: secrets) == original)
 
         let config = try GatewayStore.load(paths.configFile)
         #expect(config.gateway(id: "anthropic")?.agents["claude"]?
             .settings?["ANTHROPIC_BASE_URL"] == "")
     }
 
-    @Test("It asks where to connect before it asks for a name")
+    @Test("It asks for the gateway, base URL and key before selecting an agent")
     func asksDestinationFirst() throws {
         let paths = try scratchProject()
         let ui = ScriptedPrompter([
-            "claude", "custom", "gw", "https://api.example.com", "No key needed", "",
+            "Add a new gateway", "gw", "https://api.example.com", "No key needed", "claude",
         ])
         _ = try addCommand(paths: paths, prompter: ui)
 
-        let destination = ui.asked.firstIndex { $0.contains("Connect to what?") }
-        let name = ui.asked.firstIndex { $0.contains("Gateway name") }
-        #expect(destination != nil && name != nil)
-        #expect(destination! < name!)
+        #expect(ui.asked == ["Which gateway?", "Gateway name", "Base URL", "Which key?", "Which agent?"])
     }
 }
 
 @Suite("Wizard: Codex login")
 struct CodexLoginTests {
     private let officialConfig = AgentConfig(args: ["-c", "model_provider=\"openai\""])
+
+    @Test("Configured official gateways are hidden and the choice disappears once both exist")
+    func hidesConfiguredOfficialGateways() throws {
+        let paths = try scratchProject()
+        let first = ScriptedPrompter(["Use official login", "codex"])
+        #expect(try addCommand(paths: paths, prompter: first) == 0)
+        let second = ScriptedPrompter(["Use official login", "claude"])
+        #expect(try addCommand(paths: paths, prompter: second) == 0)
+        #expect(second.offered["Which gateway?"]?.map(\.label) == ["Add a new gateway", "Use official login"])
+        #expect(second.offered["Which agent?"]?.map(\.value) == ["claude"])
+
+        let third = ScriptedPrompter([])
+        #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: third) }
+        #expect(third.offered["Which gateway?"]?.map(\.label) == ["Add a new gateway"])
+
+        #expect(try deleteCommand(paths: paths, prompter: ScriptedPrompter(["openai", "codex", "Delete gateway"])) == 0)
+        let fourth = ScriptedPrompter(["Use official login", "codex"])
+        #expect(try addCommand(paths: paths, prompter: fourth) == 0)
+        #expect(fourth.offered["Which agent?"]?.map(\.value) == ["codex"])
+    }
 
     @Test("Official Codex init skips the key menu", arguments: [true, false])
     func officialInit(hasSecrets: Bool) throws {
@@ -368,10 +450,10 @@ struct CodexLoginTests {
             try original.write(to: file)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.secretsFile)
         }
-        let ui = ScriptedPrompter(["codex", "official"])
+        let ui = ScriptedPrompter(["Use official login", "codex"])
 
         #expect(try addCommand(paths: paths, prompter: ui, creatingProject: true) == 0)
-        #expect(ui.asked == ["Which agent?", "Connect to what?"])
+        #expect(ui.asked == ["Which gateway?", "Which agent?"])
         #expect(try GatewayStore.load(paths.configFile).gateway(id: "openai")?.agents["codex"] == officialConfig)
         if hasSecrets {
             #expect(try Data(contentsOf: file) == original)
@@ -382,40 +464,43 @@ struct CodexLoginTests {
         }
     }
 
-    @Test("Adding or replacing official Codex preserves existing keys", arguments: [true, false])
-    func officialAdd(replacing: Bool) throws {
+    @Test("Adding official Codex preserves existing keys and will not replace a configured agent", arguments: [true, false])
+    func officialAdd(alreadyConfigured: Bool) throws {
         let claude = AgentConfig(settings: ["ANTHROPIC_AUTH_TOKEN": "${secret:shared}"])
-        let previous = AgentConfig(env: ["AGENTMUX_CODEX_KEY": "${secret:shared}"])
         let shared = Gateway(id: "third-party", label: nil, agents: ["claude": claude])
         var gateways = [shared]
-        if replacing {
-            gateways.append(Gateway(id: "openai", label: nil, agents: ["codex": previous]))
+        if alreadyConfigured {
+            gateways.append(try officialGateway(.codex))
         }
-        let paths = try scratchProject(GatewayFile(version: 1, gateways: gateways),
+        let paths = try scratchProject(GatewayFile(gateways: gateways),
                                        secrets: ["shared": "fixture", "other": "another"])
         let file = URL(fileURLWithPath: paths.secretsFile)
         let original = try Data(contentsOf: file)
-        let ui = ScriptedPrompter(["codex", "official"] + (replacing ? ["Replace it"] : []))
+        let ui = ScriptedPrompter(["Use official login", "codex"])
 
-        #expect(try addCommand(paths: paths, prompter: ui) == 0)
-        #expect(ui.asked == ["Which agent?", "Connect to what?"]
-            + (replacing ? ["\"openai\" already has codex set up"] : []))
+        if alreadyConfigured {
+            let original = try GatewayStore.load(paths.configFile)
+            #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: ui) }
+            #expect(try GatewayStore.load(paths.configFile) == original)
+        } else {
+            #expect(try addCommand(paths: paths, prompter: ui) == 0)
+            #expect(try GatewayStore.load(paths.configFile).gateway(id: "openai")?.agents == ["codex": officialConfig])
+        }
+        #expect(ui.asked == ["Which gateway?", "Which agent?"])
         let config = try GatewayStore.load(paths.configFile)
-        #expect(config.gateway(id: "openai")?.agents == ["codex": officialConfig])
         #expect(config.gateway(id: "third-party") == shared)
         #expect(try Data(contentsOf: file) == original)
     }
 
-    @Test("Custom Codex skips API shape and can reuse or enter a key", arguments: [true, false])
+    @Test("Add chooses a new gateway, base URL and key before the agent", arguments: [true, false])
     func customAdd(reuse: Bool) throws {
         let paths = try scratchProject(secrets: ["shared": "fixture"])
         let choice = reuse ? ["shared"] : ["Enter a new key", "extra", "another"]
-        let ui = ScriptedPrompter([
-            "codex", "custom", "alpha", "https://api.example.com",
-        ] + choice)
+        let ui = ScriptedPrompter(["Add a new gateway", "alpha", "https://api.example.com"] + choice + ["codex"])
 
         #expect(try addCommand(paths: paths, prompter: ui) == 0)
-        #expect(Array(ui.asked.prefix(5)) == ["Which agent?", "Connect to what?", "Gateway name", "Base URL", "Which key?"])
+        #expect(Array(ui.asked.prefix(4)) == ["Which gateway?", "Gateway name", "Base URL", "Which key?"])
+        #expect(ui.asked.last == "Which agent?")
         let codex = try GatewayStore.load(paths.configFile).gateway(id: "alpha")?.agents["codex"]
         #expect(codex?.args?.contains("model_providers.alpha.wire_api=\"responses\"") == true)
         #expect(codex?.env == ["AGENTMUX_CODEX_KEY": reuse ? "${secret:shared}" : "${secret:extra}"])
@@ -423,19 +508,19 @@ struct CodexLoginTests {
             ? ["shared": "fixture"] : ["shared": "fixture", "extra": "another"]))
     }
 
-    @Test("Adding a new Codex gateway preserves previously saved wire API values")
-    func preservesLegacyGateway() throws {
-        let legacy = Gateway(id: "legacy", label: nil, agents: [
-            "codex": AgentConfig(args: ["-c", "model_providers.legacy.wire_api=\"chat\""]),
+    @Test("Adding a new Codex gateway preserves explicit advanced configuration")
+    func preservesAdvancedGateway() throws {
+        let advanced = Gateway(id: "advanced", label: nil, agents: [
+            "codex": AgentConfig(args: ["--profile", "custom"]),
         ])
-        let paths = try scratchProject(GatewayFile(version: 1, gateways: [legacy]))
+        let paths = try scratchProject(GatewayFile(gateways: [advanced]))
         let ui = ScriptedPrompter([
-            "codex", "custom", "Add a new gateway", "alpha", "https://api.example.com", "No key needed",
+            "Add a new gateway", "alpha", "https://api.example.com", "No key needed", "codex",
         ])
 
         #expect(try addCommand(paths: paths, prompter: ui) == 0)
         let config = try GatewayStore.load(paths.configFile)
-        #expect(config.gateway(id: "legacy") == legacy)
+        #expect(config.gateway(id: "advanced") == advanced)
         #expect(config.gateway(id: "alpha")?.agents["codex"]?.args?
             .contains("model_providers.alpha.wire_api=\"responses\"") == true)
     }
@@ -445,37 +530,31 @@ struct CodexLoginTests {
 struct SharedKeyTests {
     private func projectWithClaude() throws -> ProjectPaths {
         try scratchProject(
-            GatewayFile(version: 1, gateways: [
-                Gateway(id: "my-gateway", label: nil, agents: [
-                    "claude": AgentConfig(settings: [
-                        "ANTHROPIC_BASE_URL": "https://api.example.com",
-                        "ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}",
-                    ]),
-                ]),
+            GatewayFile(gateways: [
+                connectedGateway(id: "my-gateway", baseURL: "https://api.example.com", secretName: "my-gateway_key", agents: [.claude]),
             ]),
             secrets: ["my-gateway_key": "sk-shared-token"]
         )
     }
 
-    @Test("Adding codex to a gateway reuses its key without a repaste")
+    @Test("Adding Codex to an existing gateway reuses its URL and key without asking again")
     func reuseKey() throws {
         let paths = try projectWithClaude()
-        let ui = ScriptedPrompter([
-            "codex", "custom", "my-gateway", "https://api.example.com/v1",
-            "my-gateway_key",
-        ])
+        let ui = ScriptedPrompter(["my-gateway", "codex"])
 
         #expect(try addCommand(paths: paths, prompter: ui) == 0)
+        #expect(ui.asked == ["Which gateway?", "Which agent?"])
 
         let config = try GatewayStore.load(paths.configFile)
         let codex = config.gateway(id: "my-gateway")?.agents["codex"]
         #expect(codex?.env?["AGENTMUX_CODEX_KEY"] == "${secret:my-gateway_key}")
+        #expect(codex?.args?.contains("model_providers.my-gateway.base_url=\"https://api.example.com\"") == true)
         // Nothing new was written, and the flow never asked to paste a key.
         #expect(try SecretStore.load(paths.secretsFile) == ["my-gateway_key": "sk-shared-token"])
         #expect(!ui.asked.contains { $0.contains("Paste the value") })
     }
 
-    @Test("Reusing an existing key is the first option offered")
+    @Test("A new gateway still offers existing keys for reuse")
     func reuseIsOffered() throws {
         let paths = try projectWithClaude()
         var secretChoices: [Choice] = []
@@ -501,8 +580,7 @@ struct SharedKeyTests {
         }
 
         let ui = Spy(ScriptedPrompter([
-            "codex", "custom", "my-gateway", "https://api.example.com/v1",
-            "my-gateway_key",
+            "Add a new gateway", "other", "https://api.example.com/v1", "my-gateway_key", "codex",
         ])) { secretChoices = $0 }
 
         _ = try addCommand(paths: paths, prompter: ui)
@@ -514,8 +592,8 @@ struct SharedKeyTests {
     func separateKeys() throws {
         let paths = try projectWithClaude()
         let ui = ScriptedPrompter([
-            "claude", "custom", "Add a new gateway", "other", "https://api.other.ai",
-            "Enter a new key", "other_key", "sk-other-token", "",
+            "Add a new gateway", "other", "https://api.other.ai", "Enter a new key", "other_key", "sk-other-token",
+            "claude",
         ])
 
         #expect(try addCommand(paths: paths, prompter: ui) == 0)

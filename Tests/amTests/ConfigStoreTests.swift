@@ -16,7 +16,7 @@ struct ConfigErrorTests {
     /// message names the field and where it sits.
     @Test("A missing field is named")
     func namesTheMissingField() throws {
-        let file = try write(#"{"version": 1, "gateways": [{"agents": {}}]}"#)
+        let file = try write(#"{"version": 2, "gateways": [{"agents": []}]}"#)
         let error = #expect(throws: AgentMuxError.self) { try GatewayStore.load(file) }
         #expect(error?.hint?.contains("Missing field \"id\"") == true)
     }
@@ -154,7 +154,7 @@ struct ConfigInvariantTests {
     @Test("Duplicate gateway ids are refused, and named")
     func duplicateIdsAreRejected() throws {
         let file = scratchFile()
-        try #"{"version": 1, "gateways": [{"id": "dup", "agents": {}}, {"id": "dup", "agents": {}}]}"#
+        try #"{"version": 2, "gateways": [{"id": "dup", "agents": []}, {"id": "dup", "agents": []}]}"#
             .write(toFile: file, atomically: true, encoding: .utf8)
         let error = #expect(throws: AgentMuxError.self) { try GatewayStore.load(file) }
         #expect(error?.message.contains("dup") == true)

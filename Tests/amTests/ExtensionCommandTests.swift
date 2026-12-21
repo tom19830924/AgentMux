@@ -13,7 +13,7 @@ struct ExtensionCommandTests {
         secrets: [String: String] = ["linkai_key": "sk-one", "mixroute_key": "sk-two"]
     ) throws -> ProjectPaths {
         try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "linkai", label: nil, agents: [
                     "claude": AgentConfig(settings: [
                         "ANTHROPIC_BASE_URL": "https://api.linkai.chat",
@@ -26,9 +26,7 @@ struct ExtensionCommandTests {
                         "ANTHROPIC_AUTH_TOKEN": "${secret:mixroute_key}",
                     ]),
                 ]),
-                Gateway(id: "anthropic", label: nil, agents: [
-                    "claude": AgentConfig(settings: ["ANTHROPIC_BASE_URL": ""]),
-                ]),
+                officialGateway(.claude),
             ]),
             secrets: secrets
         )
@@ -250,7 +248,7 @@ struct ExtensionCommandTests {
         var settings = ["ANTHROPIC_BASE_URL": "https://local.example.com"]
         settings["ANTHROPIC_AUTH_TOKEN"] = token
         return try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "local", label: nil, agents: [
                     "claude": AgentConfig(settings: settings, env: ["EXTRA_HEADER": "${secret:metadata}"]),
                 ]),
@@ -336,7 +334,7 @@ struct ExtensionCommandTests {
           arguments: ["am secret get previous_key", "/opt/my-own-script.sh", "am secret get previous_key && /opt/my-own-script.sh"])
     func keylessThirdPartyKeepsTheHelper(helper: String) throws {
         let paths = try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "local", label: nil, agents: [
                     "claude": AgentConfig(settings: [
                         "ANTHROPIC_BASE_URL": "http://localhost:8080",
@@ -381,7 +379,7 @@ struct ExtensionCommandTests {
         // nothing to ask about. A name a gateway references still counts, the
         // same way `am add` offers it.
         let paths = try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "linkai", label: nil, agents: [
                     "claude": AgentConfig(settings: [
                         "ANTHROPIC_BASE_URL": "https://api.linkai.chat",

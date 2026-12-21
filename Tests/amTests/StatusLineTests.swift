@@ -22,7 +22,7 @@ struct StatusLineTests {
     private func project(
         statusLine: Bool?, label: String? = nil, claude: AgentConfig? = nil
     ) throws -> ProjectPaths {
-        var file = GatewayFile(version: 1, gateways: [
+        var file = GatewayFile(gateways: [
             Gateway(id: "alpha", label: label, agents: [
                 "claude": claude ?? self.claude(),
                 "codex": AgentConfig(args: []),
@@ -191,12 +191,12 @@ struct StatusLineTests {
         #expect(on.stdout == off.stdout)
     }
 
-    /// Files written before this setting existed have to keep loading.
+    /// A missing optional status-line setting is valid in the current format.
     @Test("A gateways.json without the key still loads")
-    func olderFileStillLoads() throws {
+    func missingStatusLineStillLoads() throws {
         let paths = try projectFixture()
         let raw = """
-        {"version":1,"gateways":[{"id":"alpha","agents":{"claude":{"settings":{}}}}]}
+        {"version":2,"gateways":[{"id":"alpha","baseURL":"https://api.example.com","agents":["claude"]}]}
         """
         try raw.write(toFile: paths.configFile, atomically: true, encoding: .utf8)
 
@@ -209,7 +209,7 @@ struct StatusLineTests {
     @Test("Saving a file without the setting does not add it")
     func savingKeepsItAbsent() throws {
         let paths = try projectFixture()
-        try GatewayStore.save(GatewayFile(version: 1, gateways: []), to: paths.configFile)
+        try GatewayStore.save(GatewayFile(gateways: []), to: paths.configFile)
         let text = try String(contentsOfFile: paths.configFile, encoding: .utf8)
         #expect(!text.contains("statusLine"))
     }

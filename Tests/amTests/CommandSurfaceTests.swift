@@ -59,7 +59,7 @@ struct CommandSurfaceTests {
         let root = try scratchDirectory()
         let run = try runAm(["--help"], in: root)
         #expect(run.status == 0)
-        for command in ["am init", "am add", "am ls", "am extension"] {
+        for command in ["am init", "am add", "am delete", "am ls", "am extension"] {
             #expect(run.stdout.contains(command))
         }
     }
@@ -162,7 +162,7 @@ struct CommandSurfaceTests {
             atPath: paths.directory, withIntermediateDirectories: true
         )
         try GatewayStore.save(
-            GatewayFile(version: 1, gateways: [
+            GatewayFile(gateways: [
                 Gateway(id: "alpha", label: nil, agents: [
                     "claude": AgentConfig(settings: [
                         "ANTHROPIC_BASE_URL": "https://api.example.com",

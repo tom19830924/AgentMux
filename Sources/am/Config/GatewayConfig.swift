@@ -25,18 +25,52 @@ struct AgentConfig: Codable, Equatable {
     }
 }
 
-struct Gateway: Codable, Equatable {
-    var id: String
+/// A configured connection carries its generated launch settings in memory.
+/// Explicit advanced agent settings have no shared connection.
+struct GatewayAgent: Equatable {
+    let config: AgentConfig
+    let connection: GatewayConnection?
+
+    init(config: AgentConfig) {
+        self.config = config
+        connection = nil
+    }
+
+    init(connection: GatewayConnection, agent: Agent, gatewayID: String) throws {
+        self.connection = connection
+        config = try connection.agentConfig(for: agent, gatewayID: gatewayID)
+    }
+}
+
+struct Gateway: Equatable {
+    let id: String
     /// Optional: when absent the id is shown in the menu. `am add` asks for one
     /// name and uses it for both, so it normally stays absent.
     var label: String?
-    var agents: [String: AgentConfig]
+    let sharedConnection: GatewayConnection?
+    private(set) var bindings: [String: GatewayAgent]
+
+    init(id: String, label: String?, agents: [String: AgentConfig], sharedConnection: GatewayConnection? = nil) {
+        self.id = id
+        self.label = label
+        self.sharedConnection = sharedConnection
+        bindings = agents.mapValues(GatewayAgent.init(config:))
+    }
+
+    var agents: [String: AgentConfig] { bindings.mapValues(\.config) }
+
+    mutating func setConnection(_ connection: GatewayConnection, for agent: Agent) throws {
+        bindings[agent.id] = try GatewayAgent(connection: connection, agent: agent, gatewayID: id)
+    }
+
+    mutating func removeAgent(_ id: String) {
+        bindings.removeValue(forKey: id)
+    }
 
     var displayName: String { label ?? id }
 }
 
-struct GatewayFile: Codable, Equatable {
-    var version: Int
+struct GatewayFile: Equatable {
     var gateways: [Gateway]
     /// Show the chosen gateway in Claude Code's status line. Off unless asked
     /// for: a status line of our own replaces whatever the user already had,
@@ -44,10 +78,10 @@ struct GatewayFile: Codable, Equatable {
     /// someone's behalf.
     var statusLine: Bool?
 
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     static func empty() -> GatewayFile {
-        GatewayFile(version: currentVersion, gateways: [])
+        GatewayFile(gateways: [])
     }
 
     func gateway(id: String) -> Gateway? {
@@ -61,6 +95,10 @@ struct GatewayFile: Codable, Equatable {
 }
 
 enum GatewayStore {
+    private struct FileVersion: Decodable {
+        let version: Int
+    }
+
     static func load(_ file: String) throws -> GatewayFile {
         guard let data = FileManager.default.contents(atPath: file) else {
             throw AgentMuxError(
@@ -70,17 +108,21 @@ enum GatewayStore {
         }
 
         let config: GatewayFile
+        let decoder = JSONDecoder()
         do {
-            config = try JSONDecoder().decode(GatewayFile.self, from: data)
+            let version = try decoder.decode(FileVersion.self, from: data).version
+            guard version == GatewayFile.currentVersion else {
+                throw AgentMuxError("\(file) uses unsupported version \(version)",
+                                    hint: "This version of am requires gateways.json version \(GatewayFile.currentVersion)")
+            }
+            config = try decoder.decode(GatewayFileV2.self, from: data).expanded()
+        } catch let error as AgentMuxError {
+            throw error
         } catch {
             throw AgentMuxError(
                 "\(file) is not valid",
                 hint: readableDecodingError(error)
             )
-        }
-
-        guard config.version == GatewayFile.currentVersion else {
-            throw AgentMuxError("\(file) must have version \(GatewayFile.currentVersion)")
         }
 
         var seen = Set<String>()
@@ -96,20 +138,19 @@ enum GatewayStore {
         let encoder = JSONEncoder()
         // Stable key order keeps diffs clean; unescaped slashes keep URLs readable.
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(config) + Data("\n".utf8)
+        return try encoder.encode(GatewayFileV2(config)) + Data("\n".utf8)
     }
 
     static func save(_ config: GatewayFile, to file: String) throws {
         try encode(config).write(to: URL(fileURLWithPath: file), options: .atomic)
     }
 
-    /// Publish the gateway only after its secret is available. A second init
-    /// that finished while the wizard was open owns its file.
+    /// Publish the gateway only after its secret is available. On an existing
+    /// project, preserve other gateways and refuse to replace a changed target.
     static func commit(
-        _ config: GatewayFile, in paths: ProjectPaths, creatingProject: Bool,
+        _ gateway: Gateway, replacing previous: Gateway?, in paths: ProjectPaths, creatingProject: Bool,
         pendingSecret: (name: String, value: String)?
     ) throws {
-        let data = try encode(config)
         if creatingProject {
             try FileManager.default.createDirectory(
                 atPath: paths.directory, withIntermediateDirectories: true
@@ -119,9 +160,19 @@ enum GatewayStore {
             at: paths.secretsFile, pending: pendingSecret, createIfMissing: creatingProject
         ) {
             if creatingProject {
-                try ProjectFile.write(data, to: paths.configFile, mode: 0o666, createOnly: true)
+                let config = GatewayFile(gateways: [gateway])
+                try ProjectFile.write(encode(config), to: paths.configFile, mode: 0o666, createOnly: true)
             } else {
-                try data.write(to: URL(fileURLWithPath: paths.configFile), options: .atomic)
+                var config = try load(paths.configFile)
+                guard config.gateway(id: gateway.id) == previous else {
+                    throw AgentMuxError("Gateway \"\(gateway.id)\" changed during setup", hint: "Run `am add` again")
+                }
+                if let index = config.gateways.firstIndex(where: { $0.id == gateway.id }) {
+                    config.gateways[index] = gateway
+                } else {
+                    config.gateways.append(gateway)
+                }
+                try save(config, to: paths.configFile)
             }
         }
     }

@@ -1,8 +1,15 @@
 import Foundation
 
 private let newGatewaySentinel = "\u{0}new-gateway"
+private let officialGatewaySentinel = "\u{0}official-gateway"
 private let newSecretSentinel = "\u{0}new-secret"
 private let noSecretSentinel = "\u{0}no-secret"
+
+private enum GatewaySelection {
+    case new(String)
+    case existing(Gateway)
+    case official
+}
 
 /// `creatingProject` is what `am init` passes: there is no `.agentmux/` yet,
 /// and none is created until the wizard has run all the way through.
@@ -20,129 +27,95 @@ func addCommand(
     }
     let ui = prompter ?? TerminalPrompter()
 
-    var config = GatewayFile.empty()
-    if !creatingProject { config = try GatewayStore.load(paths.configFile) }
+    let config = creatingProject ? GatewayFile.empty() : try GatewayStore.load(paths.configFile)
     ui.intro(creatingProject ? "Set up the first gateway" : "Add a gateway")
 
-    let agent = try Agent.named(
-        try ui.select("Which agent?", Agent.allCases.map {
-            Choice(value: $0.id, label: $0.displayName)
-        })
-    )
-
-    // Asked first: the answer decides whether a name is needed at all. The
-    // official entry names itself, since there is only ever one of it per agent.
-    let mode = GatewayMode(rawValue: try ui.select("Connect to what?", [
-        Choice(value: GatewayMode.custom.rawValue, label: "A third-party gateway", hint: "Your own endpoint; needs a base URL"),
-        Choice(value: GatewayMode.official.rawValue, label: "\(agent.displayName) itself", hint: "Use the CLI's own login"),
-    ]))!
-
-    let gatewayID = try resolveGateway(
-        config: &config, agent: agent, mode: mode, ui: ui
-    )
-
-    var baseURL: String?
-
-    if mode == .custom {
-        // No example here on purpose: Claude Code appends /v1/messages to what
-        // it is given and Codex appends its own path to a base that may already
-        // carry one, so any example would be right for one and wrong for the
-        // other. The provider's own documentation is the thing to copy from.
-        baseURL = try ui.text(
-            "Base URL",
-            placeholder: nil,
-            defaultValue: nil
-        ) { value in
-            if value.isEmpty { return "Required" }
-            guard let url = URL(string: value), url.scheme != nil, url.host != nil else {
-                return "Enter a full URL, for example https://api.example.com"
-            }
-            return nil
+    let selection = try selectGateway(config: config, ui: ui)
+    let agent: Agent
+    let previous: Gateway?
+    let connection: GatewayConnection
+    let pendingSecret: (name: String, value: String)?
+    var gateway: Gateway
+    switch selection {
+    case .new(let id):
+        let baseURL = try askBaseURL(ui: ui)
+        let secret = try chooseSecret(config: config, gatewayID: id, paths: paths, ui: ui)
+        connection = GatewayConnection(baseURL: baseURL, secretName: secret.name)
+        agent = try selectAgent(Agent.allCases, ui: ui)
+        previous = nil
+        pendingSecret = secret.pending
+        gateway = Gateway(id: id, label: nil, agents: [:], sharedConnection: connection)
+    case .existing(let existing):
+        let available = Agent.allCases.filter { existing.bindings[$0.id] == nil }
+        guard !available.isEmpty else {
+            throw AgentMuxError("Gateway \"\(existing.id)\" already supports all agents")
         }
+        guard let shared = existing.sharedConnection else {
+            throw AgentMuxError("Gateway \"\(existing.id)\" has no shared connection", hint: "Set a baseURL for this gateway first")
+        }
+        connection = shared
+        agent = try selectAgent(available, ui: ui)
+        previous = existing
+        pendingSecret = nil
+        gateway = existing
+    case .official:
+        let available = availableOfficialAgents(in: config)
+        guard !available.isEmpty else {
+            throw AgentMuxError("Official gateways already have all agents set up")
+        }
+        agent = try selectAgent(available, ui: ui)
+        previous = nil
+        connection = GatewayConnection(baseURL: nil, secretName: nil)
+        pendingSecret = nil
+        gateway = Gateway(id: agent.officialId, label: nil, agents: [:], sharedConnection: connection)
     }
 
-    let secret: SecretDecision
-    if agent == .codex && mode == .official {
-        secret = SecretDecision(name: nil, pending: nil)
-    } else {
-        secret = try chooseSecret(
-            config: config, gatewayID: gatewayID, mode: mode, paths: paths, ui: ui
-        )
-    }
-
-    let agentConfig = buildAgentConfig(
-        WizardAnswers(
-            agent: agent, mode: mode, name: gatewayID, baseURL: baseURL,
-            secretName: secret.name
-        )
-    )
-
-    guard let index = config.gateways.firstIndex(where: { $0.id == gatewayID }) else {
-        throw AgentMuxError("No gateway named \"\(gatewayID)\"")
-    }
-    config.gateways[index].agents[agent.id] = agentConfig
+    try gateway.setConnection(connection, for: agent)
 
     // Defer all writes until the wizard has finished, even on Ctrl-C.
     try GatewayStore.commit(
-        config, in: paths, creatingProject: creatingProject, pendingSecret: secret.pending
+        gateway, replacing: previous, in: paths, creatingProject: creatingProject, pendingSecret: pendingSecret
     )
     if creatingProject {
         ui.note("\(ansi.green("Created")) \(relativeToCurrentDirectory(paths.configFile))\n")
     }
 
-    ui.outro("\(ansi.green("Ready")) \(gatewayID) / \(agent.id)   "
+    ui.outro("\(ansi.green("Ready")) \(gateway.id) / \(agent.id)   "
         + ansi.dim("try am \(agent.id)"))
     return 0
 }
 
-private func resolveGateway(
-    config: inout GatewayFile, agent: Agent, mode: GatewayMode, ui: Prompter
-) throws -> String {
-    if mode == .official {
-        let id = agent.officialId
-        if let existing = config.gateway(id: id) {
-            try confirmOverwrite(existing, agent: agent, ui: ui)
-        } else {
-            config.gateways.append(Gateway(id: id, label: nil, agents: [:]))
-        }
-        return id
-    }
-
-    let existing = config.gateways.map(\.id)
-    if existing.isEmpty {
-        let name = try askGatewayName(existing: existing, ui: ui)
-        config.gateways.append(Gateway(id: name, label: nil, agents: [:]))
-        return name
-    }
-
-    var choices = config.gateways.map { gateway in
-        Choice(
-            value: gateway.id, label: gateway.id,
-            hint: gateway.agents.keys.sorted().joined(separator: ", ").isEmpty
-                ? "No agents set up yet"
-                : gateway.agents.keys.sorted().joined(separator: ", ")
-        )
-    }
-    choices.append(Choice(value: newGatewaySentinel, label: "Add a new gateway"))
-
-    let chosen = try ui.select("Add \(agent.displayName) to which gateway?", choices)
-    if chosen == newGatewaySentinel {
-        let name = try askGatewayName(existing: existing, ui: ui)
-        config.gateways.append(Gateway(id: name, label: nil, agents: [:]))
-        return name
-    }
-
-    try confirmOverwrite(config.gateway(id: chosen)!, agent: agent, ui: ui)
-    return chosen
+private func availableOfficialAgents(in config: GatewayFile) -> [Agent] {
+    Agent.allCases.filter { config.gateway(id: $0.officialId) == nil }
 }
 
-private func confirmOverwrite(_ gateway: Gateway, agent: Agent, ui: Prompter) throws {
-    guard gateway.agents[agent.id] != nil else { return }
-    let answer = try ui.select("\"\(gateway.id)\" already has \(agent.id) set up", [
-        Choice(value: "yes", label: "Replace it"),
-        Choice(value: "no", label: "Cancel"),
-    ])
-    if answer == "no" { throw CancelledError() }
+private func selectGateway(config: GatewayFile, ui: Prompter) throws -> GatewaySelection {
+    var choices = config.gateways
+        .filter { Agent.officialAgent(forGatewayID: $0.id) == nil }
+        .map(gatewayChoice)
+    choices.append(Choice(value: newGatewaySentinel, label: "Add a new gateway"))
+    if !availableOfficialAgents(in: config).isEmpty {
+        choices.append(Choice(value: officialGatewaySentinel, label: "Use official login", hint: "Use the CLI's own account"))
+    }
+
+    let chosen = try ui.select("Which gateway?", choices)
+    switch chosen {
+    case newGatewaySentinel:
+        return .new(try askGatewayName(existing: config.gateways.map(\.id), ui: ui))
+    case officialGatewaySentinel:
+        return .official
+    default:
+        guard let gateway = config.gateway(id: chosen) else {
+            throw AgentMuxError("No gateway named \"\(chosen)\"")
+        }
+        return .existing(gateway)
+    }
+}
+
+private func selectAgent(_ agents: [Agent], ui: Prompter) throws -> Agent {
+    try Agent.named(ui.select("Which agent?", agents.map {
+        Choice(value: $0.id, label: $0.displayName)
+    }))
 }
 
 private func askGatewayName(existing: [String], ui: Prompter) throws -> String {
@@ -154,7 +127,22 @@ private func askGatewayName(existing: [String], ui: Prompter) throws -> String {
         {
             return "Letters, digits, underscores and hyphens only (the menu and -g both use this)"
         }
+        if Agent.officialAgent(forGatewayID: value) != nil {
+            return "\"\(value)\" is reserved for official login"
+        }
         if existing.contains(value) { return "There is already a gateway called \"\(value)\"" }
+        return nil
+    }
+}
+
+private func askBaseURL(ui: Prompter) throws -> String {
+    // Copy the provider's base URL without adding a request path. Each agent
+    // appends its own path when making requests.
+    try ui.text("Base URL", placeholder: nil, defaultValue: nil) { value in
+        if value.isEmpty { return "Required" }
+        guard let url = URL(string: value), url.scheme != nil, url.host != nil else {
+            return "Enter a full URL, for example https://api.example.com"
+        }
         return nil
     }
 }
@@ -170,31 +158,25 @@ struct SecretDecision {
 /// Keys are often shared: the same provider token drives both Claude and Codex.
 /// Offer the ones already on disk before asking for another paste.
 private func chooseSecret(
-    config: GatewayFile, gatewayID: String, mode: GatewayMode,
+    config: GatewayFile, gatewayID: String,
     paths: ProjectPaths, ui: Prompter
 ) throws -> SecretDecision {
     let stored = try SecretStore.load(paths.secretsFile)
     let referenced = config.gateways.flatMap { gateway in
         gateway.agents.values.flatMap(secretReferencesIn)
     }
-    let own = Set(config.gateway(id: gatewayID)?.agents.values.flatMap(secretReferencesIn) ?? [])
     let known = Set(stored.keys).union(referenced).sorted()
 
     var choices = known.map { name in
         Choice(
             value: name, label: "Reuse \(name)",
-            hint: own.contains(name) ? "Already used by this gateway"
-                : stored[name] != nil ? "Stored" : "Referenced, but has no value yet"
+            hint: stored[name] != nil ? "Stored" : "Referenced, but has no value yet"
         )
     }
     choices.append(Choice(value: newSecretSentinel, label: "Enter a new key"))
-    choices.append(Choice(
-        value: noSecretSentinel, label: "No key needed",
-        hint: mode == .official ? "Uses the CLI's own login" : nil
-    ))
+    choices.append(Choice(value: noSecretSentinel, label: "No key needed"))
 
-    let initial = own.sorted().first ?? (mode == .official ? noSecretSentinel : choices[0].value)
-    let chosen = try ui.select("Which key?", choices, initial: initial)
+    let chosen = try ui.select("Which key?", choices, initial: newSecretSentinel)
 
     if chosen == noSecretSentinel { return SecretDecision(name: nil, pending: nil) }
     if chosen != newSecretSentinel { return SecretDecision(name: chosen, pending: nil) }
