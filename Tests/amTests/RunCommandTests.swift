@@ -65,8 +65,6 @@ struct RunCommandGuardTests {
         let paths = try projectFixture(
             gateways: GatewayFile(version: 1, gateways: [
                 Gateway(id: "leaky", label: nil, agents: [
-                    // Not a whole-field reference, so it is expanded inline
-                    // rather than handed to apiKeyHelper — straight into argv.
                     "codex": AgentConfig(args: ["-c", "key=\"${secret:alpha_key}\""]),
                 ]),
             ]),
@@ -76,6 +74,43 @@ struct RunCommandGuardTests {
         #expect(run.status != 0)
         #expect(run.stderr.contains("command line"))
         #expect(!run.stderr.contains("sk-would-leak"))
+    }
+
+    @Test("JSON escaping cannot hide an inline secret from launch or dry-run",
+          arguments: [true, false])
+    func rejectsEscapedSecrets(dryRun: Bool) throws {
+        let paths = try projectFixture(
+            gateways: GatewayFile(version: 1, gateways: [
+                Gateway(id: "alpha", label: nil, agents: [
+                    "claude": AgentConfig(settings: ["OTHER": "prefix=${secret:ref}"]),
+                ]),
+            ]),
+            secrets: ["ref": "fixture\"\\must-stay-private"]
+        )
+        let args = (dryRun ? ["--dry-run"] : []) + ["-g", "alpha", "claude"]
+        let run = try runAm(args, in: paths.root)
+        #expect(run.status == 1)
+        #expect(run.stderr.contains("command line"))
+        #expect(!run.stderr.contains("must-stay-private"))
+        #expect(run.stdout.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: paths.stateFile))
+    }
+
+    @Test("A secret with JSON metacharacters stays masked in an environment preview")
+    func masksEnvironmentPreview() throws {
+        let paths = try projectFixture(
+            gateways: GatewayFile(version: 1, gateways: [
+                Gateway(id: "alpha", label: nil, agents: [
+                    "codex": AgentConfig(env: ["AGENTMUX_CODEX_KEY": "${secret:ref}"]),
+                ]),
+            ]),
+            secrets: ["ref": "fixture\"\\must-stay-private-suffix"]
+        )
+        let run = try runAm(["--dry-run", "-g", "alpha", "codex"], in: paths.root)
+        #expect(run.status == 0)
+        #expect(run.stdout.contains("(secret:ref)"))
+        #expect(!run.stdout.contains("must-stay-private"))
+        #expect(run.stderr.isEmpty)
     }
 
     @Test("Last time's gateway is preselected")

@@ -47,9 +47,6 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
 
     let gateway = try chooseGateway(candidates, current: existing?.parsed, paths: paths, ui: ui)
 
-    // A gateway that names no secret has no key to fetch — "use Claude Code's
-    // own login" is the whole point of it. Asking anyway would offer a wrong
-    // answer and then write it down.
     let claude = gateway.agents["claude"]!
     let baseURL = claude.settings?["ANTHROPIC_BASE_URL"] ?? ""
 
@@ -57,9 +54,13 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
     // what the menu offers as the hint, and the one gateway that signs in
     // rather than presenting a key.
     let isOwnLogin = baseURL.isEmpty
-    let key = secretReferencesIn(claude).isEmpty
-        ? nil
-        : try chooseKey(for: gateway, config: config, paths: paths, ui: ui)
+
+    // Only a whole token reference asks Claude to fetch an API key. Other
+    // variables can reference secrets for unrelated purposes.
+    let tokenName = claude.settings?["ANTHROPIC_AUTH_TOKEN"].flatMap(wholeSecretReference)
+    let key = try tokenName.map {
+        try chooseKey(initial: $0, config: config, paths: paths, ui: ui)
+    }
 
     var text = existing?.text ?? "{\n}\n"
     guard let withURL = JSONTextEdit.setString(
@@ -89,6 +90,14 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
         cleared = stale
     }
 
+    // Claude may record a permission decision while the menu is open.
+    let original = existing.map { Data($0.text.utf8) }
+    guard try ProjectFile.readIfPresent(paths.claudeSettingsFile) == original else {
+        throw AgentMuxError(
+            "\(relativeToCurrentDirectory(paths.claudeSettingsFile)) changed during setup",
+            hint: "Nothing was written. Run am extension again to use the latest settings."
+        )
+    }
     try writeVerifiedSettings(text, over: existing?.parsed, to: paths.claudeSettingsFile)
 
     ui.outro("\(ansi.green("Ready")) \(gateway.displayName)"
@@ -115,7 +124,7 @@ private struct Settings {
 /// be edited safely stops the command rather than being overwritten: it holds
 /// approvals and permission rules that took the user real decisions to make.
 private func readSettings(at file: String) throws -> Settings? {
-    guard let data = FileManager.default.contents(atPath: file) else { return nil }
+    guard let data = try ProjectFile.readIfPresent(file) else { return nil }
     let text = String(decoding: data, as: UTF8.self)
 
     guard let object = try? JSONSerialization.jsonObject(with: data),
@@ -176,15 +185,13 @@ private func chooseGateway(
 /// because one endpoint is often reached with more than one key, and the
 /// gateway's own reference is only the obvious default.
 private func chooseKey(
-    for gateway: Gateway, config: GatewayFile, paths: ProjectPaths, ui: Prompter
-) throws -> String? {
+    initial: String, config: GatewayFile, paths: ProjectPaths, ui: Prompter
+) throws -> String {
     let stored = try SecretStore.load(paths.secretsFile)
     let referenced = config.gateways.flatMap { $0.agents.values.flatMap(secretReferencesIn) }
     let known = Set(stored.keys).union(referenced).sorted()
-    guard !known.isEmpty else { return nil }
 
-    let own = gateway.agents["claude"].map(secretReferencesIn)?.first
-    let chosen = try ui.select(
+    return try ui.select(
         "Which key?",
         known.map { name in
             Choice(
@@ -192,9 +199,8 @@ private func chooseKey(
                 hint: stored[name] != nil ? nil : "Referenced, but has no value yet"
             )
         },
-        initial: own ?? known.first
+        initial: initial
     )
-    return chosen
 }
 
 // MARK: Writing
@@ -226,7 +232,11 @@ func writeVerifiedSettings(_ text: String, over before: [String: Any]?, to file:
     try FileManager.default.createDirectory(
         atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true
     )
-    try Data(text.utf8).write(to: URL(fileURLWithPath: file), options: .atomic)
+    if before == nil {
+        try ProjectFile.write(Data(text.utf8), to: file, mode: 0o600, createOnly: true)
+    } else {
+        try Data(text.utf8).write(to: URL(fileURLWithPath: file), options: .atomic)
+    }
 }
 
 private func verificationFailed(_ file: String) -> AgentMuxError {

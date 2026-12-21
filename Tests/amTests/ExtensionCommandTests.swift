@@ -90,6 +90,38 @@ struct ExtensionCommandTests {
 
     // MARK: Leaving the rest of the file alone
 
+    @Test("Settings created or changed while the menu is open survive",
+          arguments: [true, false])
+    func preservesConcurrentSettings(existing: Bool) throws {
+        let paths = try project()
+        if existing { try write("{}", to: paths) }
+        let updated = #"{"permissions":{"allow":["new approval"]}}"#
+        let ui = ScriptedPrompter(["anthropic"])
+        ui.beforeLastAnswer = { try self.write(updated, to: paths) }
+        let error = #expect(throws: AgentMuxError.self) {
+            try extensionCommand(paths: paths, prompter: ui)
+        }
+        #expect(error?.message.contains("changed") == true)
+        #expect(try read(paths) == updated)
+    }
+
+    @Test("An unreadable file is never replaced, even when its directory is writable")
+    func refusesUnreadableSettings() throws {
+        let paths = try project()
+        let original = #"{"permissions":{"allow":["test"]}}"#
+        try write(original, to: paths)
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: paths.claudeSettingsFile)
+        let ui = ScriptedPrompter(["anthropic"])
+        let error = #expect(throws: AgentMuxError.self) {
+            try extensionCommand(paths: paths, prompter: ui)
+        }
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.claudeSettingsFile)
+        #expect(error?.message.contains("settings.local.json") == true)
+        #expect(ui.asked.isEmpty)
+        #expect(try read(paths) == original)
+    }
+
     @Test("Everything Claude Code put there survives")
     func otherKeysSurvive() throws {
         let paths = try project()
@@ -213,6 +245,54 @@ struct ExtensionCommandTests {
     }
 
     // MARK: Gateways and keys
+
+    private func projectWithMetadata(token: String?) throws -> ProjectPaths {
+        var settings = ["ANTHROPIC_BASE_URL": "https://local.example.com"]
+        settings["ANTHROPIC_AUTH_TOKEN"] = token
+        return try projectFixture(
+            gateways: GatewayFile(version: 1, gateways: [
+                Gateway(id: "local", label: nil, agents: [
+                    "claude": AgentConfig(settings: settings, env: ["EXTRA_HEADER": "${secret:metadata}"]),
+                ]),
+            ]),
+            secrets: ["metadata": "fixture", "alternate": "fixture-2", "token": "fixture-3"]
+        )
+    }
+
+    @Test("Only a whole token reference prompts for a key",
+          arguments: [nil, "", "Bearer ${secret:token}"] as [String?])
+    func ignoresUnrelatedSecrets(token: String?) throws {
+        let paths = try projectWithMetadata(token: token)
+        try write(#"{"apiKeyHelper":"my-helper"}"#, to: paths)
+        let ui = ScriptedPrompter(["local", "metadata"])
+
+        _ = try extensionCommand(paths: paths, prompter: ui)
+
+        #expect(ui.asked == ["Which gateway?"])
+        let settings = try parsed(paths)
+        #expect(settings["apiKeyHelper"] as? String == "my-helper")
+        #expect((settings["env"] as? [String: String])?["ANTHROPIC_BASE_URL"] == "https://local.example.com")
+    }
+
+    @Test("Enter accepts the token as the default key even when another name sorts first")
+    func preselectsToken() throws {
+        let paths = try projectWithMetadata(token: "${secret:token}")
+        let session = try TerminalSession(["extension"], in: paths.root)
+        try session.wait(for: "Which gateway?")
+        session.send("\r")
+        try session.wait(for: "Which key?")
+        session.send("\r")
+        #expect(try session.waitUntilExit() == 0)
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "am secret get token")
+    }
+
+    @Test("A gateway with multiple references still allows a different key")
+    func overridesToken() throws {
+        let paths = try projectWithMetadata(token: "${secret:token}")
+        let ui = ScriptedPrompter(["local", "alternate"])
+        _ = try extensionCommand(paths: paths, prompter: ui)
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "am secret get alternate")
+    }
 
     /// "Use Claude Code's own login" has no endpoint. Writing an empty string
     /// is how am says that everywhere else, and it is a replacement rather

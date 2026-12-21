@@ -58,12 +58,7 @@ func runCommand(agentId: String, options: RunOptions, prompter: Prompter) throws
 
     // Command lines are world-readable through `ps`; a secret must never reach one.
     for argument in args where resolver.containsSecret(argument) {
-        throw AgentMuxError(
-            "Gateway \"\(gateway.id)\" would put a key on the command line",
-            hint: "Command lines are visible in `ps aux`. For Claude, make the whole "
-                + "ANTHROPIC_AUTH_TOKEN value ${secret:name}; for Codex, put the key "
-                + "in `env` and point env_key at it"
-        )
+        throw AgentMuxError.keyOnCommandLine
     }
 
     if options.dryRun {

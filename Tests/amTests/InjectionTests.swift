@@ -97,6 +97,30 @@ struct CodexInjectionTests {
 
 @Suite("Handling secrets")
 struct SecretTests {
+    @Test("Gateway arguments reject references before reading a secret", arguments: Agent.allCases)
+    func rejectsArgumentReferences(agent: Agent) throws {
+        let secrets = resolver()
+        let config = AgentConfig(args: ["--extra", "prefix=${secret:my-gateway_key}"])
+        let error = #expect(throws: AgentMuxError.self) {
+            _ = try agent.build(config, context(secrets))
+        }
+        #expect(error?.message.contains("command line") == true)
+        #expect(secrets.disclosed.isEmpty)
+    }
+
+    @Test("Only a whole token reference can request a Claude helper", arguments: [
+        ["ANTHROPIC_AUTH_TOKEN": "Bearer ${secret:my-gateway_key}"],
+        ["ANTHROPIC_AUTH_TOKEN": "plaintext"],
+        ["OTHER": "${secret:my-gateway_key}"],
+    ])
+    func rejectsUnsafeSettings(settings: [String: String]) throws {
+        let secrets = resolver()
+        #expect(throws: AgentMuxError.self) {
+            _ = try buildClaudeInjection(AgentConfig(settings: settings), context(secrets))
+        }
+        #expect(secrets.disclosed.isEmpty)
+    }
+
     @Test("Expanding, masking, detecting")
     func resolveAndMask() throws {
         let subject = resolver()

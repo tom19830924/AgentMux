@@ -92,12 +92,38 @@ enum GatewayStore {
         return config
     }
 
-    static func save(_ config: GatewayFile, to file: String) throws {
+    private static func encode(_ config: GatewayFile) throws -> Data {
         let encoder = JSONEncoder()
         // Stable key order keeps diffs clean; unescaped slashes keep URLs readable.
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(config)
-        try (data + Data("\n".utf8)).write(to: URL(fileURLWithPath: file), options: .atomic)
+        return try encoder.encode(config) + Data("\n".utf8)
+    }
+
+    static func save(_ config: GatewayFile, to file: String) throws {
+        try encode(config).write(to: URL(fileURLWithPath: file), options: .atomic)
+    }
+
+    /// Publish the gateway only after its secret is available. A second init
+    /// that finished while the wizard was open owns its file.
+    static func commit(
+        _ config: GatewayFile, in paths: ProjectPaths, creatingProject: Bool,
+        pendingSecret: (name: String, value: String)?
+    ) throws {
+        let data = try encode(config)
+        if creatingProject {
+            try FileManager.default.createDirectory(
+                atPath: paths.directory, withIntermediateDirectories: true
+            )
+        }
+        try SecretStore.withUpdate(
+            at: paths.secretsFile, pending: pendingSecret, createIfMissing: creatingProject
+        ) {
+            if creatingProject {
+                try ProjectFile.write(data, to: paths.configFile, mode: 0o666, createOnly: true)
+            } else {
+                try data.write(to: URL(fileURLWithPath: paths.configFile), options: .atomic)
+            }
+        }
     }
 
     private static func readableDecodingError(_ error: Error) -> String {

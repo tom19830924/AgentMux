@@ -71,9 +71,14 @@ func addCommand(
         }
     }
 
-    let secret = try chooseSecret(
-        config: config, gatewayID: gatewayID, mode: mode, paths: paths, ui: ui
-    )
+    let secret: SecretDecision
+    if agent == .codex && mode == .official {
+        secret = SecretDecision(name: nil, pending: nil)
+    } else {
+        secret = try chooseSecret(
+            config: config, gatewayID: gatewayID, mode: mode, paths: paths, ui: ui
+        )
+    }
 
     let agentConfig = buildAgentConfig(
         WizardAnswers(
@@ -87,24 +92,13 @@ func addCommand(
     }
     config.gateways[index].agents[agent.id] = agentConfig
 
-    // The first and only time this flow touches the disk. Up to here an
-    // abandoned wizard leaves the project exactly as it was found — including
-    // Ctrl-C, which kills the process outright and unwinds no `catch`.
+    // Defer all writes until the wizard has finished, even on Ctrl-C.
+    try GatewayStore.commit(
+        config, in: paths, creatingProject: creatingProject, pendingSecret: secret.pending
+    )
     if creatingProject {
-        try FileManager.default.createDirectory(
-            atPath: paths.directory, withIntermediateDirectories: true
-        )
-        Terminal.write(
-            "\(ansi.green("Created")) \(relativeToCurrentDirectory(paths.directory))/"
-                + "\(ansi.dim(" (gateways.json, secrets.json 0600)"))\n"
-        )
+        ui.note("\(ansi.green("Created")) \(relativeToCurrentDirectory(paths.configFile))\n")
     }
-    if let pending = secret.pending {
-        try SecretStore.write(name: pending.name, value: pending.value, to: paths.secretsFile)
-    } else if creatingProject {
-        try SecretStore.save([:], to: paths.secretsFile)
-    }
-    try GatewayStore.save(config, to: paths.configFile)
 
     ui.outro("\(ansi.green("Ready")) \(gatewayID) / \(agent.id)   "
         + ansi.dim("try am \(agent.id)"))

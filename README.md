@@ -1,146 +1,264 @@
 # AgentMux
 
-Keep several AI agent gateways per project and pick one at launch, without
-touching the settings files the agents already use.
+AgentMux（`am`）讓你在同一個專案裡設定多個 API 閘道（Gateway），
+每次啟動 Claude Code 或 Codex CLI 時再選這次要用哪一個。
 
-```console
-$ claude          # unchanged; works exactly as before
-$ am claude       # pick a gateway from the menu first
+```sh
+claude      # 直接啟動 Claude Code，使用原有設定
+am claude   # 先選閘道，再進入 Claude Code
+am codex    # 先選閘道，再進入 Codex CLI
 ```
 
-A macOS CLI written in Swift, with no external dependencies.
+`am` 用 Swift 開發，支援 macOS 13（Ventura）以上版本，沒有第三方套件依賴。
+要使用哪個 Agent，就先裝好對應的 CLI，確認在終端機能直接執行 `claude` 或 `codex`。
 
-## What happens when you type `am claude`
+## 安裝正式版（Homebrew）
 
-It reads `.agentmux/gateways.json`, lists this project's gateways, and once you
-pick one it **becomes** `claude` — this process turns into the agent, so Ctrl-C,
-the exit status and the terminal are the agent's, with no `am` in the middle.
-The choice is injected from above the files the agents read:
-
-| Agent | Mechanism | Overrides |
-|---|---|---|
-| Claude Code | `--settings` + `apiKeyHelper` | `.claude/settings.json` |
-| Codex CLI | `-c` overrides | `~/.codex/config.toml` |
-
-Running `claude` or `codex` directly behaves exactly as it did before.
-
-## Install
-
-```console
-$ brew tap tom19830924/tap
-$ brew trust tom19830924/tap     # Homebrew asks this of every third-party tap
-$ brew install am
+```sh
+brew install tom19830924/tap/am
+am --version
 ```
 
-Update with `brew update && brew upgrade am` — without `brew update` the tap is
-never pulled. To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
+更新正式版時，先取得最新的 tap 內容。
 
-## Using it
-
-```console
-$ am init                       # create .agentmux/ and walk through the setup
-$ am add                        # add a gateway, or another agent to one you have
-$ am ls                         # list this project's gateways
-$ am claude                     # pick from the menu, then straight into Claude Code
-$ am -g my-gateway claude       # name the gateway and skip the menu
-$ am claude --resume <id>       # the agent's own arguments, handed over untouched
-$ am codex resume <id>          # codex spells the same thing as a subcommand
-$ am --dry-run claude           # print what would be injected, without starting
-$ am extension                  # put a gateway where the VS Code extension reads it
+```sh
+brew update
+brew upgrade tom19830924/tap/am
 ```
 
-**The agent's name ends am's own arguments.** Everything after it is handed over
-untouched, which lets each CLI keep its own spelling without a separator. When
-`am add` asks for a base URL it wants the base: each CLI appends its own path,
-so copy it from your provider's docs, not from a `curl` example.
+## 第一次使用
 
-## Where your key lives
+在想使用 AgentMux 的專案根目錄執行 `am init`，跟著選單設定第一個閘道。
 
-A key must never reach a command line, because anyone on the machine can read
-those out of `ps aux`. So Claude Code is handed an `apiKeyHelper` — a command it
-runs only when it needs the key — and Codex an `env_key` naming an environment
-variable. The one place a key is stored is `.agentmux/secrets.json`, mode 0600.
+1. 選擇 Claude Code 或 Codex CLI。
+2. 選擇使用 CLI 自己的帳號登入，或連到第三方閘道。
+3. 如果選第三方閘道，輸入名稱和服務商提供的 Base URL。使用 Codex 時，還要選擇服務商支援的 API 格式。
+4. 選擇要用的 API 金鑰。可以輸入新金鑰、沿用已有的金鑰，或選 `No key needed` 使用帳號登入。選擇 Codex 官方登入時會直接跳過這個步驟。
 
-A gateway that would put a key into `args` is refused before anything starts.
-`am ls` reports only "set" or "missing", `--dry-run` shows a key's name and
-never its value, nothing is written outside the project, and no temporary files
-are created.
+Base URL 請照服務商文件填寫。CLI 會自行接上請求路徑，例如 Claude Code 會接上 `/v1/messages`。
 
-## Seeing which gateway you are on
+設定完成後，先用 `am ls` 檢查閘道和金鑰狀態。假設剛才選的是 Codex，可以這樣預覽啟動參數。
 
-Set `"statusLine": true` at the top level of `gateways.json` — on or off for the
-whole project, off unless asked for — and Claude Code says so until you quit:
-
-```
-gateway: my-gateway, key: my-gateway_key, host: api.example.com
+```sh
+am ls
+am --dry-run codex
 ```
 
-The key is named, never printed, and only the base URL's host is shown: a status
-line ends up in screenshots. A field appears only when there is something to put
-in it. The cost: with any custom status line configured, Claude Code stops
-printing the footer's keyboard hints. The keys still work.
+`--dry-run` 只在本機預覽設定，不會啟動 Agent 或送出 API 請求。確認後執行 `am codex` 就能開始使用。
 
-Codex cannot carry this — its `status_line` only picks and reorders built-in
-items, none of which runs a command. Its `/status` panel has a **Model
-provider** row, which `am add` names after the gateway, so it answers instead.
+## 常用指令
 
-## Using it from an editor extension
-
-The VS Code extension never goes through `am`: it starts Claude Code itself and
-reads only the project's `.claude/`. `am extension` asks which gateway and key,
-then writes them into the git-ignored `.claude/settings.local.json` where the
-extension will find them — the key's *name* goes in, the key itself stays in
-`.agentmux/secrets.json`.
-
-It touches `apiKeyHelper` and `env.ANTHROPIC_BASE_URL` and nothing else: not
-your approvals, permission rules, variables or indentation. Nothing is ever
-deleted; switching gateway replaces those two values, and a file it cannot read
-as JSON stops the command rather than being overwritten. Picking the gateway
-that signs in with Claude Code's own login asks no key and empties
-`apiKeyHelper` to `""`, which Claude Code reads as unset — left alone it would
-quietly keep winning over the sign-in. The old value is printed.
-
-## Configuration
-
-```
-project/
-└─ .agentmux/
-   ├─ gateways.json   # the gateways; safe to commit (no keys in it)
-   ├─ secrets.json    # the keys, 0600
-   └─ state.json      # which gateway you picked last
+```sh
+am add                    # 新增閘道，或讓既有閘道支援另一個 Agent
+am ls                     # 列出這個專案的閘道、支援的 Agent 和金鑰狀態
+am claude                 # 從選單選擇閘道
+am -g my-gateway claude   # 指定閘道 ID，跳過選單
+am --dry-run claude       # 預覽 Claude Code 的啟動設定
+am extension              # 設定 VS Code 的 Claude Code 擴充套件
+am --help                 # 查看完整用法
 ```
 
-Keys are referenced by name and expanded at launch:
+**`am` 的選項放在 Agent 名稱前面**，後面的參數會交給該 Agent。
+例如要接回先前的對話，兩個 CLI 各自沿用原本的寫法。
+
+```sh
+am claude --resume <id>
+am codex resume <id>
+```
+
+## 專案設定
+
+`am init` 會在目前的資料夾建立 `.agentmux/`。之後從子目錄執行 `am`，
+它會往上找到最近的 `.agentmux/gateways.json`，搜尋到 Git 專案根目錄或家目錄就會停下來。
+
+```text
+.agentmux/
+├── gateways.json   # 閘道、各 Agent 的設定和金鑰名稱
+├── secrets.json    # 實際的 API 金鑰，檔案權限為 0600
+└── state.json      # 各 Agent 上次選擇的閘道，啟動時自動記錄
+```
+
+同一個閘道可以同時支援 Claude Code 和 Codex，也可以共用一把金鑰。
+執行 `am add`，選擇另一個 Agent，再選既有的閘道和金鑰即可。
+
+### `am` 怎麼知道要連到哪裡？
+
+`am init` 和 `am add` 會把你在選單裡填的閘道設定寫進 `.agentmux/gateways.json`。
+**跟著選單設定好就能用，不需要自己寫 JSON。**
+
+假設你替 Claude Code 新增了一個叫 `my-gateway` 的閘道。下次執行 `am claude` 選它，
+或直接執行 `am -g my-gateway claude`，`am` 就會從這個檔案找到對應的網址和金鑰名稱。
+
+<details>
+<summary>查看這個例子的 gateways.json 和欄位說明</summary>
 
 ```json
 {
   "version": 1,
-  "statusLine": true,
   "gateways": [
-    { "id": "my-gateway", "agents": { "claude": { "settings": {
-      "ANTHROPIC_BASE_URL": "https://api.example.com",
-      "ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}"
-    } } } }
+    {
+      "id": "my-gateway",
+      "agents": {
+        "claude": {
+          "settings": {
+            "ANTHROPIC_BASE_URL": "https://api.example.com",
+            "ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}"
+          }
+        }
+      }
+    }
   ]
 }
 ```
 
-No path in these files is absolute, so copying the directory into another
-project works. AgentMux never creates or edits a `.gitignore`, and never reads
-`.claude/settings.json` or `.codex/config.toml` — those belong to the CLIs,
-including the model.
+- `id` 是選單裡的閘道名稱，也是 `-g` 後面要填的值。
+- `agents.claude` 裡的設定會在啟動 Claude Code 時套用。
+- `ANTHROPIC_BASE_URL` 是服務商提供的網址。這裡用 `https://api.example.com` 示範。
+- `ANTHROPIC_AUTH_TOKEN` 裡的 `${secret:my-gateway_key}` 表示要到 `.agentmux/secrets.json` 讀取名為 `my-gateway_key` 的金鑰。
 
-## TODO
+</details>
 
-- [ ] Put `.claude/` inside `.agentmux/`, symlinked back to the project root.
+### 哪些檔案可以放進版控？
 
-  Blocked: Claude Code won't write through a symlinked `.claude/`
-  ([#27720](https://github.com/anthropics/claude-code/issues/27720)).
+可以把只含金鑰名稱的 `gateways.json` 複製到其他專案或放進版控。
+`am` 不會自動修改 `.gitignore`。如果要共用閘道設定，請自行把以下本機檔案加入 `.gitignore`。
 
-- [ ] Show the gateway in Codex's status line.
+```gitignore
+.agentmux/secrets.json
+.agentmux/state.json
+.claude/settings.local.json
+```
 
-  Blocked: `status_line` only reorders 26 built-in items; none runs a command.
+## 啟動時怎麼套用設定
 
-## License
+執行 `am claude` 或 `am codex` 時，選單只會列出支援該 Agent 的閘道，並預選上次使用的那一個。
+選好後，`am` 會把這次要用的設定交給 CLI。
+
+| Agent | 閘道設定 | API 金鑰 |
+| --- | --- | --- |
+| Claude Code | 用 `--settings` 傳入 JSON，優先於 `.claude/settings.json` | 需要金鑰時透過 `apiKeyHelper` 讀取 |
+| Codex CLI | 用 `-c` 指定 provider，優先於 `~/.codex/config.toml` | 透過 `env_key` 指定的環境變數讀取 |
+
+命令列參數可透過 `ps` 查看。如果 `am` 偵測到解析出的金鑰出現在參數裡，就會停止啟動。
+`am ls` 只列出金鑰名稱和狀態，`--dry-run` 會遮蔽環境變數中的金鑰值。
+
+`am` 透過 `execvp` 把目前的程序交給 Agent，終端機、Ctrl+C 和結束狀態都由 Agent 接手。
+這些啟動參數只對當次執行生效。模型等其他設定仍由各 CLI 管理。
+
+## 查看目前使用的閘道
+
+**Claude Code** 預設關閉閘道狀態列。在 `gateways.json` 最外層加上 `"statusLine": true`，
+整個專案就會啟用。下次用 `am claude` 啟動時，畫面下方會顯示類似這一行。
+
+```text
+gateway: my-gateway, key: my-gateway_key, host: api.example.com
+```
+
+狀態列只顯示閘道名稱、金鑰名稱和主機名稱，缺少的欄位會省略。
+啟用自訂狀態列後，Claude Code 會隱藏底部的快捷鍵提示，快捷鍵仍然有效。
+
+**Codex CLI** 可以輸入 `/status`，在 **Model provider** 查看目前的閘道。
+`am add` 會用第三方閘道的名稱作為 provider ID。
+
+## VS Code 的 Claude Code 擴充套件
+
+VS Code 擴充套件會自行啟動 Claude Code。要替它指定閘道，請在專案裡執行以下指令。
+
+```sh
+am extension
+```
+
+選好閘道後，只有當 `ANTHROPIC_AUTH_TOKEN` 完整引用一把金鑰（例如 `${secret:my-gateway_key}`）時，
+`am` 才會顯示金鑰選單並預選該金鑰。你可以直接按 Enter，也可以改選其他金鑰。
+
+`am` 會更新專案的 `.claude/settings.local.json`，下次啟動擴充套件時生效。
+這個指令只會修改兩個欄位。
+
+- `env.ANTHROPIC_BASE_URL` 指定閘道網址。
+- `apiKeyHelper` 記錄取得金鑰的指令和金鑰名稱，實際金鑰仍放在 `.agentmux/secrets.json`。
+
+切回 Claude Code 自己的帳號登入時，`am` 會清空原有的 `apiKeyHelper`，並印出舊值。
+寫入時會保留原有的權限規則、其他環境變數和縮排。如果檔案格式有誤，`am` 會停止並提示你修正。
+
+## 本機安裝（Homebrew）
+
+開發期間可以用本機的 `tom/local` tap，讓 Homebrew 直接編譯 AgentMux 工作目錄中已儲存的程式碼。
+包含尚未 commit 的修改和新加入的 Swift 原始碼，不需要 push。編譯環境需要 Xcode 16 以上版本。
+
+### 第一次設定
+
+1. 建立本機 tap。已經有 `tom/local` 的話，直接跳到下一步。
+
+   ```sh
+   brew tap-new tom/local --no-git
+   ```
+
+2. 在 tap 的 `Formula/` 目錄新增 `am.rb`。
+
+   ```sh
+   nano "$(brew --repository tom/local)/Formula/am.rb"
+   ```
+
+   把 `WORKTREE` 換成你本機的專案絕對路徑。若已有舊版 Formula，可直接用以下內容更新。
+
+   ```ruby
+   class Am < Formula
+     WORKTREE = "/Users/tom/workspace/AgentMux".freeze
+
+     desc "AgentMux (Swift, local working tree)"
+     homepage "file://#{WORKTREE}"
+     head "file://#{WORKTREE}", using: :git, branch: "main"
+
+     depends_on macos: :ventura
+
+     def install
+       # HEAD supplies Homebrew metadata. Compile the saved working tree, including untracked sources.
+       scratch = buildpath/"swift-build"
+       system "swift", "build", "--disable-sandbox", "--package-path", WORKTREE,
+              "--scratch-path", scratch, "-c", "release", "--product", "am"
+       bin.install scratch/"release/am"
+     end
+   end
+   ```
+
+3. 正式版和本機版都叫 `am`。如果已經裝了正式版，先移除它。
+
+   ```sh
+   brew uninstall tom19830924/tap/am
+   ```
+
+4. 安裝本機版並確認版本。
+
+   ```sh
+   brew install --HEAD tom/local/am
+   am --version
+   ```
+
+   Swift 會從 `WORKTREE` 指定的目錄編譯 release 版本，建置產物放在 Homebrew 的暫存目錄。
+   本機版的 `am --version` 會顯示 `dev`。
+
+### 更新
+
+儲存程式碼或在該目錄切換分支後，在任意目錄執行一次：
+
+```sh
+brew reinstall tom/local/am
+```
+
+Homebrew 仍會用本機 `main` 的 commit 編號標示 `HEAD-…`。即使這個編號沒變，
+`reinstall` 也會重新編譯工作目錄目前的內容。只改了未提交的檔案時，`brew upgrade --fetch-HEAD` 無法偵測這些變更。
+
+### 移除或切回正式版
+
+```sh
+brew uninstall tom/local/am
+```
+
+要切回正式版，再執行 `brew install tom19830924/tap/am`。
+如果 `tom/local` 還有其他工具，保留這個 tap 即可。
+
+更多編譯、測試和發布流程請參考 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 授權條款
 
 [MIT](LICENSE)

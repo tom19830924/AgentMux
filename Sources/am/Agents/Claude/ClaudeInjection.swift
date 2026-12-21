@@ -45,11 +45,15 @@ func claudeSettings(_ config: AgentConfig, _ context: InjectionContext) throws -
     var settings = ClaudeSettings()
 
     for (key, raw) in config.settings ?? [:] {
-        if key == "ANTHROPIC_AUTH_TOKEN", let name = wholeSecretReference(raw) {
+        if key == "ANTHROPIC_AUTH_TOKEN", !raw.isEmpty {
+            guard let name = wholeSecretReference(raw) else {
+                throw AgentMuxError.keyOnCommandLine
+            }
             settings.apiKeyHelper = try context.secretHelperCommand(name)
             settings.env[key] = ""
         } else {
-            settings.env[key] = try context.resolver.resolve(raw)
+            guard !raw.contains("${secret:") else { throw AgentMuxError.keyOnCommandLine }
+            settings.env[key] = raw
         }
     }
 
@@ -58,19 +62,15 @@ func claudeSettings(_ config: AgentConfig, _ context: InjectionContext) throws -
 }
 
 func buildClaudeInjection(_ config: AgentConfig, _ context: InjectionContext) throws -> Injection {
-    var injection = Injection()
-    injection.env = try context.resolver.resolve(config.env)
-
+    var args = try config.commandLineArguments()
     let settings = try claudeSettings(config, context)
-    var args = try (config.args ?? []).map { try context.resolver.resolve($0) }
     if !settings.isEmpty {
         let data = try JSONSerialization.data(
             withJSONObject: settings.jsonObject(), options: [.sortedKeys, .withoutEscapingSlashes]
         )
         args.insert(contentsOf: ["--settings", String(decoding: data, as: UTF8.self)], at: 0)
     }
-    injection.args = args
-    return injection
+    return Injection(args: args, env: try context.resolver.resolve(config.env))
 }
 
 /// The name in a value that is exactly one secret reference, e.g. `${secret:key}`.

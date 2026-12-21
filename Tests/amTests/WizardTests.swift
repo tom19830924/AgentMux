@@ -14,6 +14,7 @@ final class ScriptedPrompter: Prompter {
     /// Plain output the command printed, in order, so a test can assert on
     /// what the user was actually told.
     private(set) var notes: [String] = []
+    var beforeLastAnswer: (() throws -> Void)?
 
     func intro(_: String) {}
     func outro(_: String) {}
@@ -24,6 +25,7 @@ final class ScriptedPrompter: Prompter {
         guard !queue.isEmpty else {
             throw AgentMuxError("The script ran out, but the flow is still asking: \(message)")
         }
+        if queue.count == 1 { try beforeLastAnswer?() }
         return queue.removeFirst()
     }
 
@@ -163,6 +165,139 @@ struct AbortTests {
     }
 }
 
+@Suite("Initializing a project with existing secrets")
+struct InitSecretTests {
+    private func emptyProject() throws -> ProjectPaths {
+        let paths = ProjectPaths(root: try scratchDirectory())
+        try FileManager.default.createDirectory(atPath: paths.directory, withIntermediateDirectories: true)
+        return paths
+    }
+
+    private func setup(_ choice: [String], in paths: ProjectPaths) throws {
+        let ui = ScriptedPrompter(["claude", "custom", "alpha", "https://example.com"] + choice)
+        _ = try addCommand(paths: paths, prompter: ui, creatingProject: true)
+    }
+
+    @Test("An existing gateway file blocks init with or without secrets", arguments: [true, false])
+    func alreadyInitialized(hasSecrets: Bool) throws {
+        let paths = try emptyProject()
+        try GatewayStore.save(.empty(), to: paths.configFile)
+        if hasSecrets { try SecretStore.save(["shared": "fixture"], to: paths.secretsFile) }
+        let run = try runAm(["init"], in: paths.root)
+        #expect(run.status == 1)
+        #expect(run.stderr.contains("already exists"))
+        #expect(run.stderr.contains("am add"))
+        #expect(try GatewayStore.load(paths.configFile).gateways.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: paths.secretsFile) == hasSecrets)
+    }
+
+    @Test("Choosing an existing key or no key leaves the file untouched",
+          arguments: ["shared", "No key needed"])
+    func keepsExistingFile(choice: String) throws {
+        let paths = try emptyProject()
+        try SecretStore.save(["shared": "fixture", "other": "another"], to: paths.secretsFile)
+        let file = URL(fileURLWithPath: paths.secretsFile)
+        let original = try Data(contentsOf: file)
+        try setup([choice], in: paths)
+        #expect(try Data(contentsOf: file) == original)
+        let config = try GatewayStore.load(paths.configFile)
+        let token = config.gateway(id: "alpha")?.agents["claude"]?.settings?["ANTHROPIC_AUTH_TOKEN"]
+        #expect(token == (choice == "shared" ? "${secret:shared}" : ""))
+    }
+
+    @Test("Adding a new key during init preserves other keys")
+    func addsOneKey() throws {
+        let paths = try emptyProject()
+        try SecretStore.save(["shared": "fixture"], to: paths.secretsFile)
+        try setup(["Enter a new key", "extra", "another"], in: paths)
+        #expect(try SecretStore.load(paths.secretsFile) == ["shared": "fixture", "extra": "another"])
+    }
+
+    @Test("A fresh keyless project has an owner-only empty secrets file")
+    func freshFile() throws {
+        let paths = ProjectPaths(root: try scratchDirectory())
+        try setup(["No key needed"], in: paths)
+        let attributes = try FileManager.default.attributesOfItem(atPath: paths.secretsFile)
+        #expect(attributes[.posixPermissions] as? Int == 0o600)
+        #expect(try SecretStore.load(paths.secretsFile).isEmpty)
+    }
+
+    @Test("Unreadable or invalid secrets stop init before any write", arguments: [true, false])
+    func refusesBadFile(unreadable: Bool) throws {
+        let paths = try emptyProject()
+        let file = URL(fileURLWithPath: paths.secretsFile)
+        let original = Data((unreadable ? #"{"shared":"fixture"}"# : "[").utf8)
+        try original.write(to: file)
+        let manager = FileManager.default
+        if unreadable {
+            try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: paths.secretsFile)
+        }
+        let error = #expect(throws: AgentMuxError.self) { try setup(["No key needed"], in: paths) }
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.secretsFile)
+        #expect(error?.message.contains("secrets.json") == true)
+        #expect(try Data(contentsOf: file) == original)
+        #expect(!manager.fileExists(atPath: paths.configFile))
+    }
+}
+
+@Suite("Saving the gateway and its key together")
+struct GatewayWriteTests {
+    @Test("A failed init leaves no new secrets file", arguments: [true, false])
+    func failedInit(addKey: Bool) throws {
+        let paths = ProjectPaths(root: try scratchDirectory())
+        let manager = FileManager.default
+        // Simulate a conflicting path appearing after init checked for a config.
+        try manager.createDirectory(atPath: paths.configFile, withIntermediateDirectories: true)
+        let choice = addKey ? ["Enter a new key", "extra", "fixture"] : ["No key needed"]
+        let ui = ScriptedPrompter(["claude", "custom", "alpha", "https://example.com"] + choice)
+        #expect(throws: (any Error).self) {
+            try addCommand(paths: paths, prompter: ui, creatingProject: true)
+        }
+        #expect(ui.asked.contains("Which key?"))
+        #expect(ui.notes.isEmpty)
+        #expect(try manager.contentsOfDirectory(atPath: paths.directory) == ["gateways.json"])
+    }
+
+    @Test("Init does not overwrite a gateway file created during the wizard")
+    func concurrentInit() throws {
+        let paths = ProjectPaths(root: try scratchDirectory())
+        let ui = ScriptedPrompter([
+            "claude", "custom", "alpha", "https://example.com", "Enter a new key", "extra", "fixture",
+        ])
+        ui.beforeLastAnswer = {
+            try FileManager.default.createDirectory(atPath: paths.directory, withIntermediateDirectories: true)
+            try GatewayStore.save(.empty(), to: paths.configFile)
+        }
+        #expect(throws: (any Error).self) {
+            try addCommand(paths: paths, prompter: ui, creatingProject: true)
+        }
+        #expect(try GatewayStore.load(paths.configFile).gateways.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: paths.secretsFile))
+    }
+
+    @Test("A failed add restores the exact original secrets after insertion or replacement",
+          arguments: ["extra", "shared"])
+    func failedAdd(name: String) throws {
+        let paths = try scratchProject()
+        let file = URL(fileURLWithPath: paths.secretsFile)
+        let original = Data(#"{ "shared" : "before" }"#.utf8)
+        try original.write(to: file)
+        let ui = ScriptedPrompter([
+            "claude", "custom", "alpha", "https://example.com", "Enter a new key", name, "after",
+        ])
+        let manager = FileManager.default
+        ui.beforeLastAnswer = {
+            try manager.moveItem(atPath: paths.configFile, toPath: paths.configFile + ".bak")
+            try manager.createDirectory(atPath: paths.configFile, withIntermediateDirectories: false)
+        }
+        #expect(throws: (any Error).self) { try addCommand(paths: paths, prompter: ui) }
+        #expect(manager.fileExists(atPath: paths.configFile + ".bak"))
+        #expect(try Data(contentsOf: file) == original)
+        let attributes = try manager.attributesOfItem(atPath: paths.secretsFile)
+        #expect(attributes[.posixPermissions] as? Int == 0o600)
+    }
+}
+
 @Suite("Wizard: first run")
 struct FirstRunTests {
     @Test("A finished run leaves a working gateway, key only in secrets.json")
@@ -216,6 +351,75 @@ struct FirstRunTests {
         let name = ui.asked.firstIndex { $0.contains("Gateway name") }
         #expect(destination != nil && name != nil)
         #expect(destination! < name!)
+    }
+}
+
+@Suite("Wizard: Codex login")
+struct CodexLoginTests {
+    private let officialConfig = AgentConfig(args: ["-c", "model_provider=\"openai\""])
+
+    @Test("Official Codex init skips the key menu", arguments: [true, false])
+    func officialInit(hasSecrets: Bool) throws {
+        let paths = ProjectPaths(root: try scratchDirectory())
+        let file = URL(fileURLWithPath: paths.secretsFile)
+        let original = Data(#"{ "shared" : "fixture" }"#.utf8)
+        if hasSecrets {
+            try FileManager.default.createDirectory(atPath: paths.directory, withIntermediateDirectories: true)
+            try original.write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.secretsFile)
+        }
+        let ui = ScriptedPrompter(["codex", "official"])
+
+        #expect(try addCommand(paths: paths, prompter: ui, creatingProject: true) == 0)
+        #expect(ui.asked == ["Which agent?", "Connect to what?"])
+        #expect(try GatewayStore.load(paths.configFile).gateway(id: "openai")?.agents["codex"] == officialConfig)
+        if hasSecrets {
+            #expect(try Data(contentsOf: file) == original)
+        } else {
+            #expect(try SecretStore.load(paths.secretsFile).isEmpty)
+            let attributes = try FileManager.default.attributesOfItem(atPath: paths.secretsFile)
+            #expect(attributes[.posixPermissions] as? Int == 0o600)
+        }
+    }
+
+    @Test("Adding or replacing official Codex preserves existing keys", arguments: [true, false])
+    func officialAdd(replacing: Bool) throws {
+        let claude = AgentConfig(settings: ["ANTHROPIC_AUTH_TOKEN": "${secret:shared}"])
+        let previous = AgentConfig(env: ["AGENTMUX_CODEX_KEY": "${secret:shared}"])
+        let shared = Gateway(id: "third-party", label: nil, agents: ["claude": claude])
+        var gateways = [shared]
+        if replacing {
+            gateways.append(Gateway(id: "openai", label: nil, agents: ["codex": previous]))
+        }
+        let paths = try scratchProject(GatewayFile(version: 1, gateways: gateways),
+                                       secrets: ["shared": "fixture", "other": "another"])
+        let file = URL(fileURLWithPath: paths.secretsFile)
+        let original = try Data(contentsOf: file)
+        let ui = ScriptedPrompter(["codex", "official"] + (replacing ? ["Replace it"] : []))
+
+        #expect(try addCommand(paths: paths, prompter: ui) == 0)
+        #expect(ui.asked == ["Which agent?", "Connect to what?"]
+            + (replacing ? ["\"openai\" already has codex set up"] : []))
+        let config = try GatewayStore.load(paths.configFile)
+        #expect(config.gateway(id: "openai")?.agents == ["codex": officialConfig])
+        #expect(config.gateway(id: "third-party") == shared)
+        #expect(try Data(contentsOf: file) == original)
+    }
+
+    @Test("Custom Codex can still reuse or enter a key", arguments: [true, false])
+    func customAdd(reuse: Bool) throws {
+        let paths = try scratchProject(secrets: ["shared": "fixture"])
+        let choice = reuse ? ["shared"] : ["Enter a new key", "extra", "another"]
+        let ui = ScriptedPrompter([
+            "codex", "custom", "alpha", "https://api.example.com", "responses",
+        ] + choice)
+
+        #expect(try addCommand(paths: paths, prompter: ui) == 0)
+        #expect(ui.asked.contains("Which key?"))
+        let codex = try GatewayStore.load(paths.configFile).gateway(id: "alpha")?.agents["codex"]
+        #expect(codex?.env == ["AGENTMUX_CODEX_KEY": reuse ? "${secret:shared}" : "${secret:extra}"])
+        #expect(try SecretStore.load(paths.secretsFile) == (reuse
+            ? ["shared": "fixture"] : ["shared": "fixture", "extra": "another"]))
     }
 }
 

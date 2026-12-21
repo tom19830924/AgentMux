@@ -112,8 +112,35 @@ struct ConfigInvariantTests {
         #expect(try mode(of: file) == 0o600)
     }
 
-    /// An atomic write replaces the file rather than rewriting it, which drops
-    /// the mode unless it is reapplied every time.
+    @Test("Rollback keeps another writer's secrets and reports the conflict",
+          arguments: [true, false])
+    func preservesConcurrentEdits(existing: Bool) throws {
+        let file = scratchFile()
+        if existing { try SecretStore.save(["shared": "before"], to: file) }
+        let error = #expect(throws: AgentMuxError.self) {
+            try SecretStore.withUpdate(at: file, pending: ("shared", "pending"), createIfMissing: true) {
+                #expect(try SecretStore.load(file)["shared"] == "pending")
+                try SecretStore.save(["other": "concurrent"], to: file)
+                throw AgentMuxError("Gateway write failed")
+            }
+        }
+        #expect(error?.message.contains(file) == true)
+        #expect(error?.hint != nil)
+        #expect(try SecretStore.load(file) == ["other": "concurrent"])
+    }
+
+    @Test("A failed key write never publishes its gateway")
+    func keyWriteFailure() throws {
+        let file = (scratchFile() as NSString).appendingPathComponent("secrets.json")
+        var published = false
+        #expect(throws: (any Error).self) {
+            try SecretStore.withUpdate(at: file, pending: ("shared", "pending"), createIfMissing: true) {
+                published = true
+            }
+        }
+        #expect(!published)
+    }
+
     @Test("It is still 0600 after a rewrite")
     func permissionSurvivesRewrite() throws {
         let file = scratchFile()

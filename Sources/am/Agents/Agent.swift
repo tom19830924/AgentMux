@@ -35,6 +35,26 @@ struct Injection: Equatable {
     var env: [String: String] = [:]
 }
 
+extension AgentMuxError {
+    static let keyOnCommandLine = AgentMuxError(
+        "The gateway would put a key on the command line",
+        hint: "Command lines are visible in ps aux. For Claude, make the whole "
+            + "ANTHROPIC_AUTH_TOKEN value ${secret:name}. For Codex, put the key "
+            + "in env and point env_key at it."
+    )
+}
+
+extension AgentConfig {
+    /// Never expand a secret into argv, even if a later encoding would hide it.
+    func commandLineArguments() throws -> [String] {
+        let arguments = args ?? []
+        guard !arguments.contains(where: { $0.contains("${secret:") }) else {
+            throw AgentMuxError.keyOnCommandLine
+        }
+        return arguments
+    }
+}
+
 struct InjectionContext {
     let resolver: SecretResolver
     /// The command an agent should run to draw its status line, or nil when
