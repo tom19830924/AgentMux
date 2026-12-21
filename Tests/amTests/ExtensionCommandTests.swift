@@ -133,6 +133,10 @@ struct ExtensionCommandTests {
               "Bash(swift build)"
             ]
           },
+          "statusLine": {
+            "type": "command",
+            "command": "printf custom"
+          },
           "env": {
             "ANTHROPIC_MODEL": "claude-opus-5"
           }
@@ -148,6 +152,7 @@ struct ExtensionCommandTests {
         #expect(object["enabledMcpjsonServers"] as? [String] == ["github"])
         #expect(((object["permissions"] as? [String: Any])?["allow"] as? [String])
             == ["Bash(swift build)"])
+        #expect(object["statusLine"] as? [String: String] == ["type": "command", "command": "printf custom"])
         #expect((object["env"] as? [String: Any])?["ANTHROPIC_MODEL"] as? String
             == "claude-opus-5")
 

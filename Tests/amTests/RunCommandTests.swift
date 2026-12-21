@@ -76,6 +76,23 @@ struct RunCommandGuardTests {
         #expect(!run.stderr.contains("sk-would-leak"))
     }
 
+    @Test("A Claude base URL containing a secret reference is refused")
+    func rejectsSecretInBaseURL() throws {
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [
+            Gateway(id: "alpha", label: nil, agents: [
+                "claude": AgentConfig(settings: [
+                    "ANTHROPIC_BASE_URL": "https://${secret:alpha_key}.example.com",
+                    "ANTHROPIC_AUTH_TOKEN": "${secret:alpha_key}",
+                ]),
+            ]),
+        ]))
+        let run = try runAm(["-g", "alpha", "--dry-run", "claude"], in: paths.root)
+        #expect(run.status != 0)
+        #expect(run.stderr.contains("key on the command line"))
+        #expect(!run.stderr.contains("sk-fixture-value"))
+        #expect(run.stdout.isEmpty)
+    }
+
     @Test("JSON escaping cannot hide an inline secret from launch or dry-run",
           arguments: [true, false])
     func rejectsEscapedSecrets(dryRun: Bool) throws {

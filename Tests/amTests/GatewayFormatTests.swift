@@ -5,14 +5,63 @@ import Testing
 
 @Suite("Gateway file format")
 struct GatewayFormatTests {
-    private func generated(_ agent: Agent, id: String = "mixroute", baseURL: String? = "https://api.mixroute.ai",
-                           secretName: String? = "mixroute_key", mode: GatewayMode = .custom) -> AgentConfig {
-        buildAgentConfig(WizardAnswers(agent: agent, mode: mode, name: id, baseURL: baseURL, secretName: secretName))
+    private func generated(_ agent: Agent, id: String = "mixroute", baseURL: String = "https://api.mixroute.ai",
+                           secretName: String? = "mixroute_key") -> AgentConfig {
+        buildAgentConfig(for: agent, login: .custom(gatewayID: id, baseURL: baseURL, secretName: secretName))
     }
 
     private func json(_ paths: ProjectPaths) throws -> [String: Any] {
         let data = try Data(contentsOf: URL(fileURLWithPath: paths.configFile))
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test("Custom connections preserve the exact endpoint, key handling and launch argument order",
+          arguments: Agent.allCases, [true, false])
+    func customConnectionBuildsExactConfig(agent: Agent, usesKey: Bool) throws {
+        let baseURL = "https://api.example.com/v1/?q=hello%20world"
+        let connection = GatewayConnection(baseURL: baseURL, secretName: usesKey ? "shared_key" : nil)
+        let config = try connection.agentConfig(for: agent, gatewayID: "custom")
+
+        switch agent {
+        case .claude:
+            #expect(config == AgentConfig(settings: [
+                "ANTHROPIC_BASE_URL": baseURL,
+                "ANTHROPIC_AUTH_TOKEN": usesKey ? "${secret:shared_key}" : "",
+            ]))
+        case .codex:
+            var args = [
+                "-c", "model_providers.custom.name=\"custom\"",
+                "-c", "model_providers.custom.base_url=\"\(baseURL)\"",
+                "-c", "model_providers.custom.wire_api=\"responses\"",
+            ]
+            if usesKey { args += ["-c", "model_providers.custom.env_key=\"AGENTMUX_CODEX_KEY\""] }
+            args += ["-c", "model_provider=\"custom\""]
+            #expect(config == AgentConfig(args: args, env: usesKey ? ["AGENTMUX_CODEX_KEY": "${secret:shared_key}"] : nil))
+        }
+    }
+
+    @Test("Official connections generate only the corresponding agent's login settings", arguments: Agent.allCases)
+    func officialConnectionBuildsExactConfig(agent: Agent) throws {
+        let connection = GatewayConnection(baseURL: nil, secretName: nil)
+        let config = try connection.agentConfig(for: agent, gatewayID: agent.officialId)
+        switch agent {
+        case .claude:
+            #expect(config == AgentConfig(settings: ["ANTHROPIC_BASE_URL": "", "ANTHROPIC_AUTH_TOKEN": ""]))
+        case .codex:
+            #expect(config == AgentConfig(args: ["-c", "model_provider=\"openai\""]))
+        }
+        let otherAgent: Agent = agent == .claude ? .codex : .claude
+        #expect(throws: AgentMuxError.self) {
+            try connection.agentConfig(for: otherAgent, gatewayID: agent.officialId)
+        }
+    }
+
+    @Test("Custom connection settings require a full URL before generating agent settings",
+          arguments: [nil, "", "api.example.com", "https:example.com"] as [String?])
+    func invalidCustomURLIsRejected(baseURL: String?) {
+        let connection = GatewayConnection(baseURL: baseURL, secretName: nil)
+        let error = #expect(throws: AgentMuxError.self) { try connection.agentConfig(for: .codex, gatewayID: "custom") }
+        #expect(error?.message == "Gateway \"custom\" needs a valid baseURL")
     }
 
     @Test("The wizard saves one shared base URL and secret name for two agents")
@@ -185,7 +234,7 @@ struct GatewayFormatTests {
         #expect(Set(gateway.keys) == ["id", "agents"])
         #expect(gateway["agents"] as? [String] == [agent.id])
         #expect(try GatewayStore.load(paths.configFile).gateway(id: agent.officialId)?.agents[agent.id]
-            == generated(agent, id: agent.officialId, baseURL: nil, secretName: nil, mode: .official))
+            == buildAgentConfig(for: agent, login: .official))
     }
 
     @Test("Official gateway IDs identify their own agent with or without the old mode field", arguments: Agent.allCases, [true, false])
@@ -198,7 +247,7 @@ struct GatewayFormatTests {
 
         let config = try GatewayStore.load(paths.configFile)
         #expect(config.gateway(id: agent.officialId)?.agents[agent.id]
-            == generated(agent, id: agent.officialId, baseURL: nil, secretName: nil, mode: .official))
+            == buildAgentConfig(for: agent, login: .official))
         #expect(try Data(contentsOf: file) == original)
         try GatewayStore.save(config, to: paths.configFile)
         let gateway = try #require((try json(paths)["gateways"] as? [[String: Any]])?.first)
@@ -221,6 +270,8 @@ struct GatewayFormatTests {
         #"{"id":"openai","agents":["codex"],"agentConfigs":{"codex":{"args":["--profile","custom"]}}}"#,
         #"{"id":"anthropic","agents":["claude"],"agentOverrides":{"claude":{"baseURL":"https://example.com"}}}"#,
         #"{"id":"g","baseURL":"https://example.com","agents":["unknown"]}"#,
+        #"{"id":"g","baseURL":"relative","agents":["codex"],"agentConfigs":{"codex":{}}}"#,
+        #"{"id":"g","baseURL":"https://example.com","secretName":"bad{name","agents":["claude"]}"#,
     ])
     func rejectsInvalidGateway(record: String) throws {
         let paths = try projectFixture()

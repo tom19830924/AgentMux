@@ -609,8 +609,8 @@ struct SharedKeyTests {
 struct WizardConfigTests {
     @Test("A custom Claude endpoint references the key, never inlines it")
     func claudeCustom() {
-        let config = buildAgentConfig(WizardAnswers(
-            agent: .claude, mode: .custom, name: "my-gateway",
+        let config = buildAgentConfig(for: .claude, login: .custom(
+            gatewayID: "my-gateway",
             baseURL: "https://api.example.com", secretName: "my-gateway_key"
         ))
         #expect(config.settings?["ANTHROPIC_AUTH_TOKEN"] == "${secret:my-gateway_key}")
@@ -618,8 +618,8 @@ struct WizardConfigTests {
 
     @Test("A custom Codex endpoint takes its key through env_key")
     func codexCustom() {
-        let config = buildAgentConfig(WizardAnswers(
-            agent: .codex, mode: .custom, name: "my-gateway",
+        let config = buildAgentConfig(for: .codex, login: .custom(
+            gatewayID: "my-gateway",
             baseURL: "https://api.example.com/v1", secretName: "my-gateway_key"
         ))
         let args = config.args ?? []
@@ -632,8 +632,8 @@ struct WizardConfigTests {
 
     @Test("A keyless custom Codex endpoint uses responses")
     func codexWireAPI() {
-        let config = buildAgentConfig(WizardAnswers(
-            agent: .codex, mode: .custom, name: "my-gateway",
+        let config = buildAgentConfig(for: .codex, login: .custom(
+            gatewayID: "my-gateway",
             baseURL: "https://api.example.com/v1", secretName: nil
         ))
         #expect(config.args?.contains("model_providers.my-gateway.wire_api=\"responses\"") == true)
@@ -645,8 +645,8 @@ struct WizardConfigTests {
     /// had picked, which is the one thing it is there to tell them.
     @Test("The provider id is the gateway name, so /status can tell them apart")
     func providerIdIsTheGatewayName() {
-        let config = buildAgentConfig(WizardAnswers(
-            agent: .codex, mode: .custom, name: "mixroute",
+        let config = buildAgentConfig(for: .codex, login: .custom(
+            gatewayID: "mixroute",
             baseURL: "https://api.example.com/v1", secretName: "mixroute_key"
         ))
         let args = config.args ?? []
@@ -657,8 +657,8 @@ struct WizardConfigTests {
 
     @Test("A different gateway name gives a different provider id")
     func anotherGatewayGetsItsOwnId() {
-        let config = buildAgentConfig(WizardAnswers(
-            agent: .codex, mode: .custom, name: "openrouter",
+        let config = buildAgentConfig(for: .codex, login: .custom(
+            gatewayID: "openrouter",
             baseURL: "https://openrouter.ai/api/v1", secretName: "openrouter_key"
         ))
         let args = config.args ?? []
@@ -668,10 +668,7 @@ struct WizardConfigTests {
 
     @Test("Official Codex goes back to the built-in provider, with no env")
     func codexOfficial() {
-        let config = buildAgentConfig(WizardAnswers(
-            agent: .codex, mode: .official, name: "openai",
-            baseURL: nil, secretName: nil
-        ))
+        let config = buildAgentConfig(for: .codex, login: .official)
         #expect(config.args == ["-c", "model_provider=\"openai\""])
         #expect(config.env == nil)
     }

@@ -172,17 +172,7 @@ am codex resume <id>
 `am` 透過 `execvp` 把目前的程序交給 Agent，終端機、Ctrl+C 和結束狀態都由 Agent 接手。
 這些啟動參數只對當次執行生效。模型等其他設定仍由各 CLI 管理。
 
-## 查看目前使用的閘道
-
-**Claude Code** 預設關閉閘道狀態列。在 `gateways.json` 最外層加上 `"statusLine": true`，
-整個專案就會啟用。下次用 `am claude` 啟動時，畫面下方會顯示類似這一行。
-
-```text
-gateway: my-gateway, key: my-gateway_key, host: api.example.com
-```
-
-狀態列只顯示閘道名稱、金鑰名稱和主機名稱，缺少的欄位會省略。
-啟用自訂狀態列後，Claude Code 會隱藏底部的快捷鍵提示，快捷鍵仍然有效。
+## 查看 Codex 目前使用的閘道
 
 **Codex CLI** 可以輸入 `/status`，在 **Model provider** 查看目前的閘道。
 `am add` 會用第三方閘道的名稱作為 provider ID。

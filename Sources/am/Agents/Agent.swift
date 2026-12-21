@@ -1,30 +1,17 @@
 import Foundation
 
-enum GatewayMode {
-    /// A third-party endpoint, reached through a base URL.
-    case custom
+enum GatewayLogin {
     /// The agent's own login; AgentMux only cancels what the project pins.
     case official
-}
-
-struct WizardAnswers {
-    var agent: Agent
-    var mode: GatewayMode
-    var name: String
-    var baseURL: String?
-    /// Secret to reference, or nil when the gateway needs no key.
-    var secretName: String?
-
-    var secretReference: String? {
-        secretName.map(SecretReference.template(for:))
-    }
+    /// A third-party endpoint with a validated URL and an optional key.
+    case custom(gatewayID: String, baseURL: String, secretName: String?)
 }
 
 /// Turns a gateway connection into the settings and arguments an agent needs.
-func buildAgentConfig(_ answers: WizardAnswers) -> AgentConfig {
-    switch answers.agent {
-    case .claude: buildClaudeConfig(answers)
-    case .codex: buildCodexConfig(answers)
+func buildAgentConfig(for agent: Agent, login: GatewayLogin) -> AgentConfig {
+    switch agent {
+    case .claude: buildClaudeConfig(login)
+    case .codex: buildCodexConfig(login)
     }
 }
 
@@ -56,10 +43,6 @@ extension AgentConfig {
 
 struct InjectionContext {
     let resolver: SecretResolver
-    /// The command an agent should run to draw its status line, or nil when
-    /// this project has not asked for one. Built by the caller, which is the
-    /// only place that knows which gateway was chosen.
-    let statusLine: String?
     /// The project's local Claude settings, used to identify a helper left by am extension.
     var claudeSettingsFile: String? = nil
     /// Builds a shell command that prints the named secret, for an agent that

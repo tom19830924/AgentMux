@@ -33,14 +33,6 @@ func runCommand(agentId: String, options: RunOptions, prompter: Prompter) throws
     let resolver = try SecretResolver(file: paths.secretsFile)
     let context = InjectionContext(
         resolver: resolver,
-        // Claude Code only: Codex's status line cannot run a command, and the
-        // fields below are named after Anthropic's variables either way.
-        statusLine: config.statusLine == true && agent == .claude
-            ? statusLineCommand(
-                for: gateway, config: gateway.agents[agent.id]!,
-                colour: ProcessInfo.processInfo.environment["NO_COLOR"] == nil
-            )
-            : nil,
         claudeSettingsFile: paths.claudeSettingsFile
     ) { name in
         // Fail here rather than letting the agent start and its helper fail
@@ -117,55 +109,6 @@ func secretHelperCommand(secretsFile: String, name: String) -> String {
     return [executable, "secret", "get", "--file", secretsFile, name]
         .map(shellQuote)
         .joined(separator: " ")
-}
-
-/// What the status line says: which gateway this session is on, under whose
-/// key, and where that actually points.
-///
-/// All three are known before the agent starts, so the line needs nothing
-/// from the session and the command stays a `printf` — no reading stdin, no
-/// parser, nothing to install.
-///
-/// A field is left out when the gateway has nothing to put in it, so "use the
-/// CLI's own login" shows a name and no more rather than empty labels.
-func statusLineFields(gateway: Gateway, config: AgentConfig) -> [(label: String, value: String)] {
-    var fields = [(label: "gateway", value: gateway.displayName)]
-    let settings = config.settings ?? [:]
-
-    if let token = settings["ANTHROPIC_AUTH_TOKEN"], let name = wholeSecretReference(token) {
-        fields.append((label: "key", value: name))
-    }
-
-    // The host, not the whole URL: the path is noise, and a base URL holding a
-    // reference to a secret must not be resolved into something on display.
-    if let raw = settings["ANTHROPIC_BASE_URL"], !raw.isEmpty,
-       !SecretReference.containsMarker(in: raw), let host = URL(string: raw)?.host
-    {
-        fields.append((label: "host", value: host))
-    }
-    return fields
-}
-
-/// Turns those fields into the command Claude Code runs to draw them.
-///
-/// Labels and separators live in the format string, which is ours; every value
-/// is a separate argument, so a `%` or a quote in a gateway's label cannot
-/// become syntax. Labels carry no escape of their own, which leaves them in
-/// the grey Claude Code already paints the status line, with only the values
-/// coloured — the contrast is what makes them readable.
-///
-/// Colours are written as `\033` for `printf` to expand rather than as literal
-/// control bytes, so what `am` puts on the command line stays legible in `ps`.
-///
-/// `colour` is the caller's to decide: this runs in the agent's terminal, not
-/// in ours, so whether our own stdout is a terminal says nothing about it.
-func statusLineCommand(for gateway: Gateway, config: AgentConfig, colour: Bool) -> String {
-    let fields = statusLineFields(gateway: gateway, config: config)
-    let format = fields
-        .map { colour ? "\($0.label): \\033[36m%s\\033[0m" : "\($0.label): %s" }
-        .joined(separator: ", ")
-    let arguments = fields.map { shellQuote($0.value) }.joined(separator: " ")
-    return "printf '\(format)' \(arguments)"
 }
 
 /// Quotes a string for the single shell command handed to an agent.

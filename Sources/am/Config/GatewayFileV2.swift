@@ -5,7 +5,7 @@ struct GatewayConnection: Codable, Equatable {
     let baseURL: String?
     let secretName: String?
 
-    func validate(gatewayID: String) throws {
+    func validatedLogin(gatewayID: String) throws -> GatewayLogin {
         if Agent.officialAgent(forGatewayID: gatewayID) != nil {
             guard baseURL == nil else {
                 throw AgentMuxError("Official gateway \"\(gatewayID)\" cannot set a baseURL")
@@ -13,25 +13,25 @@ struct GatewayConnection: Codable, Equatable {
             guard secretName == nil else {
                 throw AgentMuxError("Official gateway \"\(gatewayID)\" cannot set a secretName")
             }
-        } else {
-            guard let baseURL, let url = URL(string: baseURL), url.scheme != nil, url.host != nil else {
-                throw AgentMuxError("Gateway \"\(gatewayID)\" needs a valid baseURL")
-            }
+            return .official
+        }
+
+        guard let baseURL, let url = URL(string: baseURL), url.scheme != nil, url.host != nil else {
+            throw AgentMuxError("Gateway \"\(gatewayID)\" needs a valid baseURL")
         }
         if let secretName, wholeSecretReference(SecretReference.template(for: secretName)) != secretName {
             throw AgentMuxError("Gateway \"\(gatewayID)\" has an invalid secretName")
         }
+        return .custom(gatewayID: gatewayID, baseURL: baseURL, secretName: secretName)
     }
 
     func agentConfig(for agent: Agent, gatewayID: String) throws -> AgentConfig {
-        try validate(gatewayID: gatewayID)
+        let login = try validatedLogin(gatewayID: gatewayID)
         let officialAgent = Agent.officialAgent(forGatewayID: gatewayID)
         if let officialAgent, officialAgent != agent {
             throw AgentMuxError("Official gateway \"\(gatewayID)\" only supports \(officialAgent.displayName)")
         }
-        let mode: GatewayMode = officialAgent == nil ? .custom : .official
-        return buildAgentConfig(WizardAnswers(agent: agent, mode: mode, name: gatewayID,
-                                               baseURL: baseURL, secretName: secretName))
+        return buildAgentConfig(for: agent, login: login)
     }
 }
 
@@ -94,7 +94,7 @@ struct GatewayRecordV2: Codable {
         }
         let shared = baseURL == nil && secretName == nil
             ? nil : GatewayConnection(baseURL: baseURL, secretName: secretName)
-        try shared?.validate(gatewayID: id)
+        _ = try shared?.validatedLogin(gatewayID: id)
         var gateway = Gateway(id: id, label: label, agents: raw, sharedConnection: shared)
         for agentID in agents where raw[agentID] == nil {
             let agent = try Agent.named(agentID)
@@ -110,15 +110,13 @@ struct GatewayRecordV2: Codable {
 struct GatewayFileV2: Codable {
     let version: Int
     let gateways: [GatewayRecordV2]
-    let statusLine: Bool?
 
     init(_ config: GatewayFile) {
         version = GatewayFile.currentVersion
         gateways = config.gateways.map(GatewayRecordV2.init)
-        statusLine = config.statusLine
     }
 
     func expanded() throws -> GatewayFile {
-        GatewayFile(gateways: try gateways.map { try $0.expanded() }, statusLine: statusLine)
+        GatewayFile(gateways: try gateways.map { try $0.expanded() })
     }
 }

@@ -10,7 +10,7 @@ struct DeleteCommandTests {
         var remove = try connectedGateway(id: "remove", baseURL: "https://old.example.com", secretName: "shared",
                                           agents: [.claude], label: "Old Gateway")
         try remove.setConnection(GatewayConnection(baseURL: "https://old.example.com/v1", secretName: "exclusive"), for: .codex)
-        return try projectFixture(gateways: GatewayFile(gateways: [keep, remove], statusLine: true),
+        return try projectFixture(gateways: GatewayFile(gateways: [keep, remove]),
                                   secrets: ["shared": "fixture", "exclusive": "another"])
     }
 
@@ -199,7 +199,7 @@ struct DeleteCommandTests {
         let paths = try project()
         var changed = try GatewayStore.load(paths.configFile)
         changed.gateways.append(Gateway(id: "another", label: nil, agents: [:]))
-        changed.statusLine = false
+        changed.gateways[0].label = "Updated Gateway"
         let ui = ScriptedPrompter(["remove", "All agents", "Delete gateway"])
         ui.beforeLastAnswer = { try GatewayStore.save(changed, to: paths.configFile) }
 
