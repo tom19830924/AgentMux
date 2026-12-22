@@ -40,7 +40,7 @@ struct GatewayConnection: Codable, Equatable {
     }
 }
 
-/// The v2 disk format shares a connection by default. A different connection
+/// The v2 disk format shares a connection by default. An agent override
 /// replaces the default for one agent. Explicit advanced settings can be
 /// supplied directly in agentConfigs.
 struct GatewayRecordV2: Codable {
@@ -57,11 +57,11 @@ struct GatewayRecordV2: Codable {
         label = gateway.label
         agents = gateway.bindings.keys.sorted()
 
-        var connections: [String: GatewayConnection] = [:]
+        var overrides: [String: GatewayConnection] = [:]
         var raw: [String: AgentConfig] = [:]
         for (agentID, binding) in gateway.bindings {
             if let connection = binding.connection {
-                connections[agentID] = connection
+                if !binding.inheritsSharedConnection { overrides[agentID] = connection }
             } else {
                 raw[agentID] = binding.config
             }
@@ -69,7 +69,6 @@ struct GatewayRecordV2: Codable {
         let shared = gateway.sharedConnection
         baseURL = shared?.baseURL
         secretName = shared?.secretName
-        let overrides = connections.filter { $0.value != shared }
         agentOverrides = overrides.isEmpty ? nil : overrides
         agentConfigs = raw.isEmpty ? nil : raw
     }
@@ -106,7 +105,7 @@ struct GatewayRecordV2: Codable {
             guard let connection = overrides[agentID] ?? shared else {
                 throw AgentMuxError("Gateway \"\(id)\" has no connection for \(agentID)", hint: "Set baseURL or an agent override")
             }
-            try gateway.setConnection(connection, for: agent)
+            try gateway.setConnection(connection, for: agent, inheritsSharedConnection: overrides[agentID] == nil)
         }
         return gateway
     }

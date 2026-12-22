@@ -22,6 +22,10 @@ struct SecretCatalog {
         var usagesByName: [String: Set<Usage>] = [:]
 
         for gateway in config.gateways {
+            // A shared default can refer to a key before an agent inherits it.
+            if let name = gateway.sharedConnection?.secretName, usagesByName[name] == nil {
+                usagesByName[name] = []
+            }
             for (agentID, agentConfig) in gateway.agents {
                 let usage = Usage(gatewayID: gateway.id, agentID: agentID)
                 let values = Array((agentConfig.settings ?? [:]).values)

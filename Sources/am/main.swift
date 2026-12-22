@@ -16,6 +16,7 @@ func helpText() -> String {
     Usage:
       am init                               Create .agentmux/ and set up the first gateway
       am add                                Add a gateway, or another agent to one you have
+      am edit                               Change a gateway's base URL or key
       am delete                             Remove an agent or delete a gateway, keeping stored keys
       am key set [<name>]                   Update a stored API key
       am ls                                 List this project's gateways
@@ -65,6 +66,11 @@ func run(_ argv: [String]) throws -> Int32 {
         return try initCommand()
     case "add":
         return try addCommand()
+    case "edit":
+        guard argv.count == 1 else {
+            throw AgentMuxError("Usage: am edit", hint: "Select a gateway from the menu")
+        }
+        return try editCommand()
     case "delete":
         guard argv.count == 1 else {
             throw AgentMuxError("Usage: am delete", hint: "Select a gateway from the menu")
@@ -97,7 +103,7 @@ func run(_ argv: [String]) throws -> Int32 {
     guard first.hasPrefix("-") || Agent.isAgent(first) else {
         throw AgentMuxError(
             "Unknown command \"\(first)\"",
-            hint: "Commands are init, add, delete, key set, ls, extension and secret, or the name of an agent"
+            hint: "Commands are init, add, edit, delete, key set, ls, extension and secret, or the name of an agent"
                 + " (\(Agent.allCases.map(\.id).joined(separator: ", ")))"
         )
     }
