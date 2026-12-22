@@ -7,9 +7,8 @@ import Foundation
 /// Everything it writes stays inside `.agentmux/`: nothing is read from
 /// .claude/settings.json or .codex/config.toml, and no .gitignore is touched —
 /// ignoring the directory is left to the project.
-func initCommand(prompter: Prompter? = nil) throws -> Int32 {
-    let root = FileManager.default.currentDirectoryPath
-    let paths = ProjectPaths(root: root)
+func initCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompter? = nil) throws -> Int32 {
+    let paths = suppliedPaths ?? ProjectPaths(root: FileManager.default.currentDirectoryPath)
 
     if FileManager.default.fileExists(atPath: paths.configFile) {
         throw AgentMuxError(
@@ -22,9 +21,13 @@ func initCommand(prompter: Prompter? = nil) throws -> Int32 {
         throw AgentMuxError("am init needs an interactive terminal", hint: "Run it in a terminal")
     }
 
-    // The wizard creates the directory only once it has every answer it needs.
-    // Nothing is written up front, so an abandoned run leaves no half-made
-    // project to trip over the "already exists" check on the next attempt —
-    // and that holds for Ctrl-C too, which no clean-up here would survive.
-    return try addCommand(paths: paths, prompter: prompter, creatingProject: true)
+    let ui = prompter ?? TerminalPrompter()
+    ui.intro("Set up the first gateway")
+    let setup = try GatewayWizard(config: .empty(), secretsFile: paths.secretsFile, ui: ui).collect()
+
+    // Publish the first gateway only after every question has been answered.
+    try GatewayStore.create(setup.gateway, in: paths, pendingSecret: setup.pendingSecret)
+    ui.note("\(ansi.green("Created")) \(relativeToCurrentDirectory(paths.configFile))\n")
+    ui.outro(setup.readyMessage)
+    return 0
 }

@@ -38,7 +38,22 @@ func scratchDirectory() throws -> String {
     return root
 }
 
+func connectedGateway(id: String, baseURL: String, secretName: String? = nil,
+                      agents: [Agent], label: String? = nil) throws -> Gateway {
+    let connection = GatewayConnection(baseURL: baseURL, secretName: secretName)
+    var gateway = Gateway(id: id, label: label, agents: [:], sharedConnection: connection)
+    for agent in agents {
+        try gateway.setConnection(connection, for: agent)
+    }
+    return gateway
+}
 
+func officialGateway(_ agent: Agent) throws -> Gateway {
+    let connection = GatewayConnection(baseURL: nil, secretName: nil)
+    var gateway = Gateway(id: agent.officialId, label: nil, agents: [:], sharedConnection: connection)
+    try gateway.setConnection(connection, for: agent)
+    return gateway
+}
 
 /// A project with one gateway that both agents can use, for the tests that
 /// need something to launch rather than something to configure.
@@ -50,7 +65,7 @@ func projectFixture(
     try FileManager.default.createDirectory(
         atPath: paths.directory, withIntermediateDirectories: true
     )
-    let config = gateways ?? GatewayFile(version: 1, gateways: [
+    let config = gateways ?? GatewayFile(gateways: [
         Gateway(id: "alpha", label: nil, agents: [
             "claude": AgentConfig(settings: [
                 "ANTHROPIC_BASE_URL": "https://alpha.example.com",

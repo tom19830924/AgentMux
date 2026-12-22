@@ -16,7 +16,7 @@ struct ConfigErrorTests {
     /// message names the field and where it sits.
     @Test("A missing field is named")
     func namesTheMissingField() throws {
-        let file = try write(#"{"version": 1, "gateways": [{"agents": {}}]}"#)
+        let file = try write(#"{"version": 2, "gateways": [{"agents": []}]}"#)
         let error = #expect(throws: AgentMuxError.self) { try GatewayStore.load(file) }
         #expect(error?.hint?.contains("Missing field \"id\"") == true)
     }
@@ -112,8 +112,35 @@ struct ConfigInvariantTests {
         #expect(try mode(of: file) == 0o600)
     }
 
-    /// An atomic write replaces the file rather than rewriting it, which drops
-    /// the mode unless it is reapplied every time.
+    @Test("Rollback keeps another writer's secrets and reports the conflict",
+          arguments: [true, false])
+    func preservesConcurrentEdits(existing: Bool) throws {
+        let file = scratchFile()
+        if existing { try SecretStore.save(["shared": "before"], to: file) }
+        let error = #expect(throws: AgentMuxError.self) {
+            try SecretStore.withUpdate(at: file, pending: ("shared", "pending"), createIfMissing: true) {
+                #expect(try SecretStore.load(file)["shared"] == "pending")
+                try SecretStore.save(["other": "concurrent"], to: file)
+                throw AgentMuxError("Gateway write failed")
+            }
+        }
+        #expect(error?.message.contains(file) == true)
+        #expect(error?.hint != nil)
+        #expect(try SecretStore.load(file) == ["other": "concurrent"])
+    }
+
+    @Test("A failed key write never publishes its gateway")
+    func keyWriteFailure() throws {
+        let file = (scratchFile() as NSString).appendingPathComponent("secrets.json")
+        var published = false
+        #expect(throws: (any Error).self) {
+            try SecretStore.withUpdate(at: file, pending: ("shared", "pending"), createIfMissing: true) {
+                published = true
+            }
+        }
+        #expect(!published)
+    }
+
     @Test("It is still 0600 after a rewrite")
     func permissionSurvivesRewrite() throws {
         let file = scratchFile()
@@ -127,7 +154,7 @@ struct ConfigInvariantTests {
     @Test("Duplicate gateway ids are refused, and named")
     func duplicateIdsAreRejected() throws {
         let file = scratchFile()
-        try #"{"version": 1, "gateways": [{"id": "dup", "agents": {}}, {"id": "dup", "agents": {}}]}"#
+        try #"{"version": 2, "gateways": [{"id": "dup", "agents": []}, {"id": "dup", "agents": []}]}"#
             .write(toFile: file, atomically: true, encoding: .utf8)
         let error = #expect(throws: AgentMuxError.self) { try GatewayStore.load(file) }
         #expect(error?.message.contains("dup") == true)

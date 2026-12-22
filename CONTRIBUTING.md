@@ -1,5 +1,17 @@
 # Contributing
 
+## Development workflow
+
+Create a development branch from the current `main` for each feature, bug fix,
+or refactoring task. Push the development branch and open a pull request against
+`main`. Wait for the required GitHub Actions `test` check to pass before merging,
+then synchronize your local `main` with the merged result.
+
+The repository's `Protect main` ruleset requires pull requests and protects
+`main` from direct pushes, force pushes, and deletion. If you already have local
+commits on `main`, preserve them on a development branch and submit that branch
+through the same workflow.
+
 ## Building and testing
 
 ```console
@@ -27,7 +39,8 @@ $ am --version      # dev
 
 ## Releasing
 
-Push a tag starting with `v`; the rest happens on its own:
+After the changes have been merged into `main`, push a tag starting with `v`
+from the merged commit. The rest happens on its own.
 
 ```console
 $ git tag v0.1.4

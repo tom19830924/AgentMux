@@ -26,17 +26,12 @@ import Foundation
 struct ClaudeSettings: Equatable {
     var env: [String: String] = [:]
     var apiKeyHelper: String?
-    /// The command Claude Code runs to draw the status line.
-    var statusLine: String?
 
-    var isEmpty: Bool { env.isEmpty && apiKeyHelper == nil && statusLine == nil }
+    var isEmpty: Bool { env.isEmpty && apiKeyHelper == nil }
 
     func jsonObject() -> [String: Any] {
         var object: [String: Any] = ["env": env]
         if let apiKeyHelper { object["apiKeyHelper"] = apiKeyHelper }
-        if let statusLine {
-            object["statusLine"] = ["type": "command", "command": statusLine]
-        }
         return object
     }
 }
@@ -45,38 +40,45 @@ func claudeSettings(_ config: AgentConfig, _ context: InjectionContext) throws -
     var settings = ClaudeSettings()
 
     for (key, raw) in config.settings ?? [:] {
-        if key == "ANTHROPIC_AUTH_TOKEN", let name = wholeSecretReference(raw) {
+        if key == "ANTHROPIC_AUTH_TOKEN", !raw.isEmpty {
+            guard let name = wholeSecretReference(raw) else {
+                throw AgentMuxError.keyOnCommandLine
+            }
             settings.apiKeyHelper = try context.secretHelperCommand(name)
             settings.env[key] = ""
         } else {
-            settings.env[key] = try context.resolver.resolve(raw)
+            guard !SecretReference.containsMarker(in: raw) else { throw AgentMuxError.keyOnCommandLine }
+            settings.env[key] = raw
         }
     }
 
-    settings.statusLine = context.statusLine
+    if settings.apiKeyHelper == nil, let baseURL = settings.env["ANTHROPIC_BASE_URL"] {
+        if baseURL.isEmpty {
+            // Official login overrides a lower-priority helper for this launch.
+            settings.env["ANTHROPIC_AUTH_TOKEN"] = ""
+            settings.apiKeyHelper = ""
+        } else if let file = context.claudeSettingsFile,
+                  let helper = try readClaudeProjectSettings(at: file)?.apiKeyHelper,
+                  isAgentMuxExtensionHelper(helper) {
+            // A keyless gateway must not send the editor's previous AgentMux key.
+            settings.apiKeyHelper = ""
+        }
+    }
+
     return settings
 }
 
 func buildClaudeInjection(_ config: AgentConfig, _ context: InjectionContext) throws -> Injection {
-    var injection = Injection()
-    injection.env = try context.resolver.resolve(config.env)
-
+    let args = try config.commandLineArguments()
     let settings = try claudeSettings(config, context)
-    var args = try (config.args ?? []).map { try context.resolver.resolve($0) }
-    if !settings.isEmpty {
+    let inlineSettings: String?
+    if settings.isEmpty {
+        inlineSettings = nil
+    } else {
         let data = try JSONSerialization.data(
             withJSONObject: settings.jsonObject(), options: [.sortedKeys, .withoutEscapingSlashes]
         )
-        args.insert(contentsOf: ["--settings", String(decoding: data, as: UTF8.self)], at: 0)
+        inlineSettings = String(decoding: data, as: UTF8.self)
     }
-    injection.args = args
-    return injection
-}
-
-/// The name in a value that is exactly one secret reference, e.g. `${secret:key}`.
-func wholeSecretReference(_ raw: String) -> String? {
-    guard raw.hasPrefix("${secret:"), raw.hasSuffix("}") else { return nil }
-    let name = raw.dropFirst("${secret:".count).dropLast()
-    guard !name.isEmpty, !name.contains("{"), !name.contains("}") else { return nil }
-    return String(name)
+    return Injection(configuredArguments: args, inlineSettings: inlineSettings, env: try context.resolver.resolve(config.env))
 }

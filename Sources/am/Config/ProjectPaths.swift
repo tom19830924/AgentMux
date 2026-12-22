@@ -8,9 +8,8 @@ struct ProjectPaths {
     let legacyYAMLFile: String
     let secretsFile: String
     let stateFile: String
-    /// Claude Code's personal, per-project settings. `am` does not read it at
-    /// launch — `am extension` writes two keys into it for the editor extension,
-    /// which never goes through `am`.
+    /// Claude Code's personal, per-project settings. `am extension` writes two
+    /// keys into it for the editor. A keyless CLI launch checks for a stale helper.
     let claudeSettingsFile: String
 
     static let directoryName = ".agentmux"

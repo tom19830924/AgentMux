@@ -1,4 +1,34 @@
+import Darwin
 import Foundation
+
+/// One reference in a template, with its range in the original string.
+struct SecretReference {
+    private static let marker = "${secret:"
+
+    let name: String
+    let range: Range<String.Index>
+
+    static func template(for name: String) -> String {
+        marker + name + "}"
+    }
+
+    /// Also matches unfinished references, which must be refused in argv.
+    static func containsMarker(in raw: String) -> Bool {
+        raw.contains(marker)
+    }
+
+    /// Find the next reference without looking up its value.
+    static func first(in raw: Substring) throws -> SecretReference? {
+        guard let opening = raw.range(of: marker) else { return nil }
+        guard let closing = raw[opening.upperBound...].firstIndex(of: "}") else {
+            throw AgentMuxError("A ${secret:...} reference in the config is never closed")
+        }
+        return SecretReference(
+            name: String(raw[opening.upperBound..<closing]),
+            range: opening.lowerBound..<raw.index(after: closing)
+        )
+    }
+}
 
 /// Expands `${secret:NAME}` references and remembers every secret value it
 /// handed out, so the caller can mask them before printing anything and refuse
@@ -24,15 +54,10 @@ final class SecretResolver {
         var result = ""
         var rest = Substring(raw)
 
-        while let range = rest.range(of: "${secret:") {
-            result += rest[rest.startIndex..<range.lowerBound]
-            let afterOpen = rest[range.upperBound...]
-            guard let close = afterOpen.firstIndex(of: "}") else {
-                throw AgentMuxError("A ${secret:...} reference in the config is never closed")
-            }
-            let name = String(afterOpen[afterOpen.startIndex..<close])
-            result += try value(of: name)
-            rest = afterOpen[afterOpen.index(after: close)...]
+        while let reference = try SecretReference.first(in: rest) {
+            result += rest[..<reference.range.lowerBound]
+            result += try value(of: reference.name)
+            rest = rest[reference.range.upperBound...]
         }
 
         return result + rest
@@ -78,18 +103,30 @@ final class SecretResolver {
 func secretReferences(in raw: String) -> [String] {
     var names: [String] = []
     var rest = Substring(raw)
-    while let range = rest.range(of: "${secret:") {
-        let afterOpen = rest[range.upperBound...]
-        guard let close = afterOpen.firstIndex(of: "}") else { break }
-        names.append(String(afterOpen[afterOpen.startIndex..<close]))
-        rest = afterOpen[afterOpen.index(after: close)...]
+    // Retain the complete references even if a later one is unfinished.
+    while let reference = try? SecretReference.first(in: rest) {
+        names.append(reference.name)
+        rest = rest[reference.range.upperBound...]
     }
     return names
 }
 
+/// The name in a value that is exactly one secret reference, e.g. `${secret:key}`.
+func wholeSecretReference(_ raw: String) -> String? {
+    guard let reference = try? SecretReference.first(in: raw[...]),
+          reference.range == raw.startIndex..<raw.endIndex,
+          !reference.name.isEmpty, !reference.name.contains("{")
+    else { return nil }
+    return reference.name
+}
+
 enum SecretStore {
     static func load(_ file: String) throws -> [String: String] {
-        guard let data = FileManager.default.contents(atPath: file) else { return [:] }
+        guard let data = try ProjectFile.readIfPresent(file) else { return [:] }
+        return try decode(data, file: file)
+    }
+
+    private static func decode(_ data: Data, file: String) throws -> [String: String] {
         do {
             return try JSONDecoder().decode([String: String].self, from: data)
         } catch {
@@ -102,17 +139,64 @@ enum SecretStore {
 
     /// Writes one named secret, keeping the file at 0600.
     static func write(name: String, value: String, to file: String) throws {
-        var secrets = try load(file)
-        secrets[name] = value
-        try save(secrets, to: file)
+        try withUpdate(at: file, pending: (name, value), createIfMissing: true) {}
+    }
+
+    /// Keep the original bytes in memory until the gateway is on disk. Each
+    /// rename is atomic; recovery across both files requires a caught error.
+    static func withUpdate(
+        at file: String, pending: (name: String, value: String)?, createIfMissing: Bool,
+        commit: () throws -> Void
+    ) throws {
+        guard pending != nil || createIfMissing else { return try commit() }
+        let original = try ProjectFile.readIfPresent(file)
+        var secrets = try original.map { try decode($0, file: file) } ?? [:]
+        if let pending {
+            secrets[pending.name] = pending.value
+        } else if original != nil {
+            return try commit()
+        }
+
+        let updated = try encode(secrets)
+        try ProjectFile.write(updated, to: file, mode: 0o600, createOnly: original == nil)
+        do {
+            try commit()
+        } catch {
+            try restore(original, replacing: updated, at: file)
+            throw error
+        }
+    }
+
+    private static func restore(_ original: Data?, replacing updated: Data, at file: String) throws {
+        // Another writer may have changed the file since we published it.
+        guard let current = try? ProjectFile.readIfPresent(file), current == updated else {
+            throw AgentMuxError(
+                "Could not save gateways.json. Left \(file) untouched during recovery.",
+                hint: "The secrets file changed or could not be read. Check both files before retrying."
+            )
+        }
+        let failure = AgentMuxError(
+            "Could not save gateways.json or restore \(file)",
+            hint: "Check both files before retrying."
+        )
+        if let original {
+            do {
+                try ProjectFile.write(original, to: file, mode: 0o600, createOnly: false)
+            } catch {
+                throw failure
+            }
+        } else if unlink(file) != 0 {
+            throw failure
+        }
     }
 
     static func save(_ secrets: [String: String], to file: String) throws {
+        try ProjectFile.write(encode(secrets), to: file, mode: 0o600, createOnly: false)
+    }
+
+    private static func encode(_ secrets: [String: String]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(secrets) + Data("\n".utf8)
-        try data.write(to: URL(fileURLWithPath: file), options: .atomic)
-        // `atomic` replaces the file, so the mode is reapplied after every write.
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file)
+        return try encoder.encode(secrets) + Data("\n".utf8)
     }
 }

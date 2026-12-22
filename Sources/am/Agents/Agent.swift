@@ -1,17 +1,55 @@
 import Foundation
 
+enum GatewayLogin {
+    /// The agent's own login; AgentMux only cancels what the project pins.
+    case official
+    /// A third-party endpoint with a validated URL and an optional key.
+    case custom(gatewayID: String, baseURL: String, secretName: String?)
+}
+
+/// Turns a gateway connection into the settings and arguments an agent needs.
+func buildAgentConfig(for agent: Agent, login: GatewayLogin) -> AgentConfig {
+    switch agent {
+    case .claude: buildClaudeConfig(login)
+    case .codex: buildCodexConfig(login)
+    }
+}
+
 /// What a gateway contributes to a launch.
 struct Injection: Equatable {
-    var args: [String] = []
+    var configuredArguments: [String] = []
+    var inlineSettings: String?
     var env: [String: String] = [:]
+
+    var args: [String] {
+        (inlineSettings.map { ["--settings", $0] } ?? []) + configuredArguments
+    }
+}
+
+extension AgentMuxError {
+    static let keyOnCommandLine = AgentMuxError(
+        "The gateway would put a key on the command line",
+        hint: "Command lines are visible in ps aux. For Claude, make the whole "
+            + "ANTHROPIC_AUTH_TOKEN value ${secret:name}. For Codex, put the key "
+            + "in env and point env_key at it."
+    )
+}
+
+extension AgentConfig {
+    /// Never expand a secret into argv, even if a later encoding would hide it.
+    func commandLineArguments() throws -> [String] {
+        let arguments = args ?? []
+        guard !arguments.contains(where: SecretReference.containsMarker(in:)) else {
+            throw AgentMuxError.keyOnCommandLine
+        }
+        return arguments
+    }
 }
 
 struct InjectionContext {
     let resolver: SecretResolver
-    /// The command an agent should run to draw its status line, or nil when
-    /// this project has not asked for one. Built by the caller, which is the
-    /// only place that knows which gateway was chosen.
-    let statusLine: String?
+    /// The project's local Claude settings, used to identify a helper left by am extension.
+    var claudeSettingsFile: String? = nil
     /// Builds a shell command that prints the named secret, for an agent that
     /// can fetch its key on demand rather than being handed it up front.
     let secretHelperCommand: (String) throws -> String
@@ -36,6 +74,10 @@ enum Agent: String, CaseIterable {
         case .claude: "anthropic"
         case .codex: "openai"
         }
+    }
+
+    static func officialAgent(forGatewayID id: String) -> Agent? {
+        allCases.first { $0.officialId == id }
     }
 
     /// One line shown by `am --help` explaining how this agent receives the gateway.

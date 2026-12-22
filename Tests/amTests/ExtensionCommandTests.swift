@@ -13,7 +13,7 @@ struct ExtensionCommandTests {
         secrets: [String: String] = ["linkai_key": "sk-one", "mixroute_key": "sk-two"]
     ) throws -> ProjectPaths {
         try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "linkai", label: nil, agents: [
                     "claude": AgentConfig(settings: [
                         "ANTHROPIC_BASE_URL": "https://api.linkai.chat",
@@ -26,9 +26,7 @@ struct ExtensionCommandTests {
                         "ANTHROPIC_AUTH_TOKEN": "${secret:mixroute_key}",
                     ]),
                 ]),
-                Gateway(id: "anthropic", label: nil, agents: [
-                    "claude": AgentConfig(settings: ["ANTHROPIC_BASE_URL": ""]),
-                ]),
+                officialGateway(.claude),
             ]),
             secrets: secrets
         )
@@ -52,6 +50,31 @@ struct ExtensionCommandTests {
     }
 
     // MARK: Writing it the first time
+
+    @Test("The extension prefers a matching editor URL and otherwise remembers the last Claude gateway",
+          arguments: ["https://first.example.com", "https://unknown.example.com", "", nil] as [String?])
+    func preselectsGateway(currentURL: String?) throws {
+        let first = try connectedGateway(id: "first", baseURL: "https://first.example.com", agents: [.claude], label: "First gateway")
+        let last = try connectedGateway(id: "last", baseURL: "https://last.example.com", agents: [.claude, .codex], label: "Last gateway")
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [first, officialGateway(.codex), last, officialGateway(.claude)]))
+        LaunchState.remember(gateway: "last", for: .claude, in: paths.stateFile)
+        if let currentURL {
+            try write("{\"env\":{\"ANTHROPIC_BASE_URL\":\"\(currentURL)\"}}", to: paths)
+        }
+
+        let ui = ScriptedPrompter([])
+        #expect(throws: AgentMuxError.self) { try extensionCommand(paths: paths, prompter: ui) }
+        let choices = try #require(ui.offered["Which gateway?"] as? [Choice<String>])
+        #expect(choices.map(\.value) == ["first", "last", "anthropic"])
+        #expect(choices.map(\.label) == ["First gateway", "Last gateway", "anthropic"])
+        #expect(choices.map(\.hint) == ["https://first.example.com", "https://last.example.com", "Claude Code's own login"])
+        let expected = switch currentURL {
+        case "https://first.example.com": "first"
+        case "": "anthropic"
+        default: "last"
+        }
+        #expect(ui.initialSelections["Which gateway?"] as? String == expected)
+    }
 
     @Test("With no file, it writes one holding just the two keys")
     func createsTheFile() throws {
@@ -79,6 +102,46 @@ struct ExtensionCommandTests {
         #expect(!helper.contains("/"))
     }
 
+    @Test("A quoted key name remains one helper argument and the helper can be cleared later")
+    func quotedKeyName() throws {
+        let name = "team's key"
+        let keyed = try connectedGateway(id: "keyed", baseURL: "https://example.com", secretName: name, agents: [.claude])
+        let keyless = try connectedGateway(id: "local", baseURL: "https://local.example.com", agents: [.claude])
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [keyed, keyless]), secrets: [name: "fixture-value"])
+
+        #expect(try extensionCommand(paths: paths, prompter: ScriptedPrompter(["keyed", name])) == 0)
+        let helper = try #require(parsed(paths)["apiKeyHelper"] as? String)
+        try #require(helper == "am secret get 'team'\\''s key'")
+        #expect(isAgentMuxExtensionHelper(helper))
+        #expect(!(try read(paths)).contains("fixture-value"))
+
+        // Run the exact relative helper against the built binary and the fake key.
+        let bin = URL(fileURLWithPath: paths.root).appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("am"), withDestinationURL: amBinary)
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", helper]
+        shell.currentDirectoryURL = URL(fileURLWithPath: paths.root)
+        shell.environment = ["PATH": bin.path + ":/usr/bin:/bin"]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        let fetched = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        shell.waitUntilExit()
+        #expect(shell.terminationStatus == 0)
+        #expect(fetched == "fixture-value")
+
+        let original = try read(paths)
+        let preview = try runAm(["--dry-run", "-g", "local", "claude"], in: paths.root)
+        #expect(preview.status == 0)
+        #expect(preview.stdout.contains("\"apiKeyHelper\" : \"\""))
+        #expect(try read(paths) == original)
+
+        #expect(try extensionCommand(paths: paths, prompter: ScriptedPrompter(["local"])) == 0)
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "")
+    }
+
     /// The file is read by an editor, shown in screenshots, and read over
     /// shoulders. It names a key; it never holds one.
     @Test("The key's value never reaches the file")
@@ -89,6 +152,38 @@ struct ExtensionCommandTests {
     }
 
     // MARK: Leaving the rest of the file alone
+
+    @Test("Settings created or changed while the menu is open survive",
+          arguments: [true, false])
+    func preservesConcurrentSettings(existing: Bool) throws {
+        let paths = try project()
+        if existing { try write("{}", to: paths) }
+        let updated = #"{"permissions":{"allow":["new approval"]}}"#
+        let ui = ScriptedPrompter(["anthropic"])
+        ui.beforeLastAnswer = { try self.write(updated, to: paths) }
+        let error = #expect(throws: AgentMuxError.self) {
+            try extensionCommand(paths: paths, prompter: ui)
+        }
+        #expect(error?.message.contains("changed") == true)
+        #expect(try read(paths) == updated)
+    }
+
+    @Test("An unreadable file is never replaced, even when its directory is writable")
+    func refusesUnreadableSettings() throws {
+        let paths = try project()
+        let original = #"{"permissions":{"allow":["test"]}}"#
+        try write(original, to: paths)
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: paths.claudeSettingsFile)
+        let ui = ScriptedPrompter(["anthropic"])
+        let error = #expect(throws: AgentMuxError.self) {
+            try extensionCommand(paths: paths, prompter: ui)
+        }
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.claudeSettingsFile)
+        #expect(error?.message.contains("settings.local.json") == true)
+        #expect(ui.asked.isEmpty)
+        #expect(try read(paths) == original)
+    }
 
     @Test("Everything Claude Code put there survives")
     func otherKeysSurvive() throws {
@@ -102,6 +197,10 @@ struct ExtensionCommandTests {
             "allow": [
               "Bash(swift build)"
             ]
+          },
+          "statusLine": {
+            "type": "command",
+            "command": "printf custom"
           },
           "env": {
             "ANTHROPIC_MODEL": "claude-opus-5"
@@ -118,6 +217,7 @@ struct ExtensionCommandTests {
         #expect(object["enabledMcpjsonServers"] as? [String] == ["github"])
         #expect(((object["permissions"] as? [String: Any])?["allow"] as? [String])
             == ["Bash(swift build)"])
+        #expect(object["statusLine"] as? [String: String] == ["type": "command", "command": "printf custom"])
         #expect((object["env"] as? [String: Any])?["ANTHROPIC_MODEL"] as? String
             == "claude-opus-5")
 
@@ -214,6 +314,54 @@ struct ExtensionCommandTests {
 
     // MARK: Gateways and keys
 
+    private func projectWithMetadata(token: String?) throws -> ProjectPaths {
+        var settings = ["ANTHROPIC_BASE_URL": "https://local.example.com"]
+        settings["ANTHROPIC_AUTH_TOKEN"] = token
+        return try projectFixture(
+            gateways: GatewayFile(gateways: [
+                Gateway(id: "local", label: nil, agents: [
+                    "claude": AgentConfig(settings: settings, env: ["EXTRA_HEADER": "${secret:metadata}"]),
+                ]),
+            ]),
+            secrets: ["metadata": "fixture", "alternate": "fixture-2", "token": "fixture-3"]
+        )
+    }
+
+    @Test("Only a whole token reference prompts for a key",
+          arguments: [nil, "", "Bearer ${secret:token}"] as [String?])
+    func ignoresUnrelatedSecrets(token: String?) throws {
+        let paths = try projectWithMetadata(token: token)
+        try write(#"{"apiKeyHelper":"my-helper"}"#, to: paths)
+        let ui = ScriptedPrompter(["local", "metadata"])
+
+        _ = try extensionCommand(paths: paths, prompter: ui)
+
+        #expect(ui.asked == ["Which gateway?"])
+        let settings = try parsed(paths)
+        #expect(settings["apiKeyHelper"] as? String == "my-helper")
+        #expect((settings["env"] as? [String: String])?["ANTHROPIC_BASE_URL"] == "https://local.example.com")
+    }
+
+    @Test("Enter accepts the token as the default key even when another name sorts first")
+    func preselectsToken() throws {
+        let paths = try projectWithMetadata(token: "${secret:token}")
+        let session = try TerminalSession(["extension"], in: paths.root)
+        try session.wait(for: "Which gateway?")
+        session.send("\r")
+        try session.wait(for: "Which key?")
+        session.send("\r")
+        #expect(try session.waitUntilExit() == 0)
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "am secret get token")
+    }
+
+    @Test("A gateway with multiple references still allows a different key")
+    func overridesToken() throws {
+        let paths = try projectWithMetadata(token: "${secret:token}")
+        let ui = ScriptedPrompter(["local", "alternate"])
+        _ = try extensionCommand(paths: paths, prompter: ui)
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "am secret get alternate")
+    }
+
     /// "Use Claude Code's own login" has no endpoint. Writing an empty string
     /// is how am says that everywhere else, and it is a replacement rather
     /// than the deletion this command never does.
@@ -224,9 +372,7 @@ struct ExtensionCommandTests {
         #expect((try parsed(paths)["env"] as? [String: Any])?["ANTHROPIC_BASE_URL"] as? String == "")
     }
 
-    /// Claude Code's own login fetches no key, so there is no key to pick and
-    /// no helper to write. Asking would offer an answer that is wrong whichever
-    /// one is chosen, and then write it down.
+    /// Claude Code's own login fetches no key, so there is no key to pick.
     @Test("The official gateway is not asked about a key")
     func officialGatewaySkipsTheKey() throws {
         let paths = try project()
@@ -234,8 +380,7 @@ struct ExtensionCommandTests {
         _ = try extensionCommand(paths: paths, prompter: prompter)
 
         #expect(prompter.asked == ["Which gateway?"])
-        #expect(try parsed(paths)["apiKeyHelper"] == nil)
-        #expect(!(try read(paths)).contains("apiKeyHelper"))
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "")
     }
 
     /// A helper left from an earlier gateway would quietly keep winning over
@@ -255,14 +400,12 @@ struct ExtensionCommandTests {
         #expect((try read(paths)).contains("apiKeyHelper"))
     }
 
-    /// Emptying is driven by the gateway being the sign-in one, not by it
-    /// happening to name no key. A third-party endpoint reached without a key
-    /// in `gateways.json` is still a third-party endpoint, and whatever helper
-    /// is feeding it is the user's business.
-    @Test("A third-party gateway that names no key leaves the helper alone")
-    func keylessThirdPartyKeepsTheHelper() throws {
+    @Test("A keyless third-party gateway clears AgentMux helpers and preserves custom helpers",
+          arguments: ["am secret get previous_key", "/opt/my-own-script.sh", "am secret get previous_key && /opt/my-own-script.sh",
+                      "am secret get 'team key' && /opt/my-own-script.sh"])
+    func keylessThirdPartyKeepsTheHelper(helper: String) throws {
         let paths = try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "local", label: nil, agents: [
                     "claude": AgentConfig(settings: [
                         "ANTHROPIC_BASE_URL": "http://localhost:8080",
@@ -271,18 +414,25 @@ struct ExtensionCommandTests {
             ]),
             secrets: [:]
         )
-        try write(#"{"apiKeyHelper": "/opt/my-own-script.sh"}"#, to: paths)
+        try write("{\"apiKeyHelper\": \"\(helper)\"}", to: paths)
 
-        _ = try extensionCommand(paths: paths, prompter: ScriptedPrompter(["local"]))
-        #expect(try parsed(paths)["apiKeyHelper"] as? String == "/opt/my-own-script.sh")
+        let ui = ScriptedPrompter(["local"])
+        #expect(try extensionCommand(paths: paths, prompter: ui) == 0)
+        #expect(ui.asked == ["Which gateway?"])
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == (helper == "am secret get previous_key" ? "" : helper))
     }
 
-    /// Nothing to empty: a file that never had one does not gain an empty one.
-    @Test("The official gateway adds no helper to a file without one")
-    func officialGatewayAddsNoEmptyHelper() throws {
+    @Test("The official gateway overrides a lower-priority project helper")
+    func officialGatewayOverridesProjectHelper() throws {
         let paths = try project()
+        let shared = URL(fileURLWithPath: paths.claudeSettingsFile).deletingLastPathComponent()
+            .appendingPathComponent("settings.json")
+        try FileManager.default.createDirectory(at: shared.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = Data(#"{"apiKeyHelper":"/opt/my-own-script.sh"}"#.utf8)
+        try original.write(to: shared)
         _ = try extensionCommand(paths: paths, prompter: ScriptedPrompter(["anthropic"]))
-        #expect(!(try read(paths)).contains("apiKeyHelper"))
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "")
+        #expect(try Data(contentsOf: shared) == original)
     }
 
     /// One endpoint is often reached with several keys, so the key is asked
@@ -300,7 +450,7 @@ struct ExtensionCommandTests {
         // nothing to ask about. A name a gateway references still counts, the
         // same way `am add` offers it.
         let paths = try projectFixture(
-            gateways: GatewayFile(version: 1, gateways: [
+            gateways: GatewayFile(gateways: [
                 Gateway(id: "linkai", label: nil, agents: [
                     "claude": AgentConfig(settings: [
                         "ANTHROPIC_BASE_URL": "https://api.linkai.chat",

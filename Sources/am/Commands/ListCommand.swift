@@ -3,7 +3,7 @@ import Foundation
 func listCommand() throws -> Int32 {
     let paths = try ProjectPaths.require()
     let config = try GatewayStore.load(paths.configFile)
-    let secrets = try SecretStore.load(paths.secretsFile)
+    let catalog = try SecretCatalog(config: config, secretsFile: paths.secretsFile)
 
     var lines = [ansi.dim(relativeToCurrentDirectory(paths.configFile)), ""]
 
@@ -21,15 +21,15 @@ func listCommand() throws -> Int32 {
         )
 
         for agent in Agent.allCases {
-            guard let agentConfig = gateway.agents[agent.id] else { continue }
+            guard gateway.bindings[agent.id] != nil else { continue }
 
-            let referenced = Set(secretReferencesIn(agentConfig))
-            let missing = referenced.filter { secrets[$0] == nil }.sorted()
+            let referenced = catalog.referenced(byGateway: gateway.id, agentID: agent.id)
+            let missing = referenced.filter { !$0.isStored }.map(\.name)
             let status: String
             if referenced.isEmpty {
                 status = ansi.dim("no key needed")
             } else if missing.isEmpty {
-                status = ansi.green("key set (\(referenced.sorted().joined(separator: ", ")))")
+                status = ansi.green("key set (\(referenced.map(\.name).joined(separator: ", ")))")
             } else {
                 status = ansi.red("missing key: \(missing.joined(separator: ", "))")
             }
@@ -41,13 +41,6 @@ func listCommand() throws -> Int32 {
 
     Terminal.write(lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) + "\n")
     return 0
-}
-
-func secretReferencesIn(_ config: AgentConfig) -> [String] {
-    let values = Array((config.settings ?? [:]).values)
-        + Array((config.env ?? [:]).values)
-        + (config.args ?? [])
-    return values.flatMap(secretReferences(in:))
 }
 
 func relativeToCurrentDirectory(_ path: String) -> String {

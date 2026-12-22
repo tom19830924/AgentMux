@@ -27,7 +27,7 @@ func buildCodexInjection(_ config: AgentConfig, _ context: InjectionContext) thr
     }
 
     return Injection(
-        args: try (config.args ?? []).map { try context.resolver.resolve($0) },
+        configuredArguments: try config.commandLineArguments(),
         env: try context.resolver.resolve(config.env)
     )
 }
