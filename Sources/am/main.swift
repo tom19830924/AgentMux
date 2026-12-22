@@ -192,7 +192,8 @@ do {
     }
     exit(1)
 } catch is CancelledError {
-    FileHandle.standardError.write(Data("\(ansi.dim("Cancelled"))\n".utf8))
+    // Stderr may have disconnected along with the terminal input.
+    try? FileHandle.standardError.write(contentsOf: Data("\(ansi.dim("Cancelled"))\n".utf8))
     exit(130)
 } catch {
     FileHandle.standardError.write(Data("\(ansi.red("Error")) \(error)\n".utf8))

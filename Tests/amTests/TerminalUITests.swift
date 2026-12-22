@@ -57,11 +57,14 @@ struct TerminalUITests {
         let root = try scratchDirectory()
         let session = try TerminalSession(["init"], in: root)
         try session.wait(for: "Which gateway?")
+        try session.waitForRawMode()
         #expect(session.raw.contains("\u{1B}[?25l"))  // the menu hid the cursor
 
         session.clearCapture()
         session.interrupt()
         try session.wait(for: "\u{1B}[?25h")
+        _ = try session.waitUntilExit()
+        #expect(try session.inputFlags() == session.originalInputFlags)
     }
 
     @Test("An interrupt leaves no files behind")
@@ -183,6 +186,97 @@ struct TerminalUITests {
         session.send("j\r")
         try session.wait(for: "· Use official login")
         session.interrupt()
+    }
+
+    @Test("Standalone Esc and incomplete escape sequences cancel without waiting for another key",
+          arguments: ["\u{1B}", "\u{1B}[", "\u{1B}[1;"])
+    func incompleteEscapeCancels(sequence: String) throws {
+        let root = try scratchDirectory()
+        let session = try TerminalSession(["init"], in: root)
+        try session.wait(for: "Which gateway?")
+        try session.waitForRawMode()
+        session.clearCapture()
+        session.send(sequence)
+
+        #expect(try session.waitUntilExit(timeout: 2) == 130)
+        #expect(session.raw.contains("\u{1B}[?25h"))
+        #expect(try session.inputFlags() == session.originalInputFlags)
+        #expect(!FileManager.default.fileExists(atPath: ProjectPaths(root: root).directory))
+    }
+
+    @Test("Application-mode arrows still navigate and complete unknown keys are ignored")
+    func applicationModeArrowNavigates() throws {
+        let session = try menuSession()
+        try session.waitForRawMode()
+        session.send("\u{1B}OP\u{1B}[3~\u{1B}OB\r")
+        try session.wait(for: "· Use official login", timeout: 2)
+        session.interrupt()
+    }
+
+    @Test("Closing terminal input cancels menus and masked prompts",
+          arguments: [true, false])
+    func inputEOF(password: Bool) throws {
+        let paths = try projectFixture()
+        let secrets = URL(fileURLWithPath: paths.secretsFile)
+        let original = try Data(contentsOf: secrets)
+        let args = password ? ["key", "set", "alpha_key"] : ["key", "set"]
+        let session = try TerminalSession(args, in: paths.root, separateInput: true)
+        try session.wait(for: password ? "Paste the new value" : "Which key?")
+        try session.waitForRawMode()
+        session.clearCapture()
+        session.disconnectInput()
+
+        #expect(try session.waitUntilExit(timeout: 2) == 130)
+        #expect(session.raw.contains("\u{1B}[?25h"))
+        #expect(try Data(contentsOf: secrets) == original)
+    }
+
+    @Test("Losing the whole terminal while a menu is open ends the command cleanly")
+    func terminalHangupCancels() throws {
+        let root = try scratchDirectory()
+        let session = try TerminalSession(["init"], in: root)
+        try session.wait(for: "Which gateway?")
+        try session.waitForRawMode()
+        session.disconnectTerminal()
+
+        let status = try session.waitUntilExit(timeout: 2)
+        #expect(status == 130)
+        #expect(!FileManager.default.fileExists(atPath: ProjectPaths(root: root).directory))
+    }
+
+    @Test("Esc and Ctrl-D cancel a partially entered key without saving it",
+          arguments: [UInt8(0x1B), UInt8(0x04)])
+    func cancelsPassword(key: UInt8) throws {
+        let paths = try projectFixture()
+        let secrets = URL(fileURLWithPath: paths.secretsFile)
+        let original = try Data(contentsOf: secrets)
+        let session = try TerminalSession(["key", "set", "alpha_key"], in: paths.root)
+        try session.wait(for: "Paste the new value")
+        try session.waitForRawMode()
+        session.send("fixture")
+        try session.wait(for: "•••••••")
+        session.clearCapture()
+        session.sendByte(key)
+
+        #expect(try session.waitUntilExit(timeout: 2) == 130)
+        #expect(session.raw.contains("\u{1B}[?25h"))
+        #expect(try session.inputFlags() == session.originalInputFlags)
+        #expect(try Data(contentsOf: secrets) == original)
+    }
+
+    @Test("Arrows and other complete escape sequences cannot become part of a stored secret")
+    func specialKeysDoNotPollutePassword() throws {
+        let paths = try projectFixture()
+        let session = try TerminalSession(["key", "set", "alpha_key"], in: paths.root)
+        try session.wait(for: "Paste the new value")
+        try session.waitForRawMode()
+        session.send("\u{1B}[200~fixture-\u{1B}[A\u{1B}[1;5D\u{1B}OD\u{1B}[3~\u{1B}OPnew\u{1B}[201~\r")
+        try session.wait(for: "Update key \"alpha_key\"?")
+        session.send("j\r")
+        #expect(try session.waitUntilExit() == 0)
+        #expect(try SecretStore.load(paths.secretsFile) == ["alpha_key": "fixture-new"])
+        #expect(!session.plain.contains("fixture-new"))
+        #expect(try session.inputFlags() == session.originalInputFlags)
     }
 
     @Test("A rejected answer is explained and asked again")
