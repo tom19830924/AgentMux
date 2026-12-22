@@ -17,6 +17,7 @@ func helpText() -> String {
       am init                               Create .agentmux/ and set up the first gateway
       am add                                Add a gateway, or another agent to one you have
       am delete                             Remove an agent or delete a gateway, keeping stored keys
+      am key set [<name>]                   Update a stored API key
       am ls                                 List this project's gateways
       am extension                          Put a gateway where the VS Code extension reads it
       am [options] <agent> [its own args]   Pick a gateway and start that agent
@@ -69,6 +70,11 @@ func run(_ argv: [String]) throws -> Int32 {
             throw AgentMuxError("Usage: am delete", hint: "Select a gateway from the menu")
         }
         return try deleteCommand()
+    case "key":
+        guard argv.count == 2 || argv.count == 3, argv[1] == "set" else {
+            throw AgentMuxError("Usage: am key set [<name>]")
+        }
+        return try keySetCommand(name: argv.count == 3 ? argv[2] : nil)
     case "ls":
         return try listCommand()
     case "extension":
@@ -91,7 +97,7 @@ func run(_ argv: [String]) throws -> Int32 {
     guard first.hasPrefix("-") || Agent.isAgent(first) else {
         throw AgentMuxError(
             "Unknown command \"\(first)\"",
-            hint: "Commands are init, add, delete, ls, extension and secret, or the name of an agent"
+            hint: "Commands are init, add, delete, key set, ls, extension and secret, or the name of an agent"
                 + " (\(Agent.allCases.map(\.id).joined(separator: ", ")))"
         )
     }

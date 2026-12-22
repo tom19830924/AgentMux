@@ -58,6 +58,8 @@ am --dry-run codex
 ```sh
 am add                    # 新增閘道，或讓既有閘道支援另一個 Agent
 am delete                 # 刪除閘道或個別 Agent 設定，保留 API 金鑰
+am key set                # 從選單選擇要更新的金鑰
+am key set my-gateway_key # 直接指定要更新的金鑰名稱
 am ls                     # 列出這個專案的閘道、支援的 Agent 和金鑰狀態
 am claude                 # 從選單選擇閘道
 am -g my-gateway claude   # 指定閘道 ID，跳過選單
@@ -68,6 +70,10 @@ am --help                 # 查看完整用法
 
 執行 `am delete`，先選擇閘道，再選擇要移除的 Agent。選擇 `All agents` 或最後一個 Agent 時，確認後會刪除整個閘道。
 `secrets.json` 中的金鑰會全部保留，下次執行 `am add` 時仍可沿用。
+
+執行 `am key set` 選擇金鑰後，會列出使用這把金鑰的閘道和 Agent，接著遮蔽輸入新的金鑰值，確認後儲存。
+已儲存但尚未使用的金鑰，以及閘道已引用但缺少金鑰值的項目，也可以選擇。
+這個指令只更新 `secrets.json` 中指定的金鑰，所有引用它的閘道下次啟動時都會使用新值。
 
 **`am` 的選項放在 Agent 名稱前面**，後面的參數會交給該 Agent。
 例如要接回先前的對話，兩個 CLI 各自沿用原本的寫法。

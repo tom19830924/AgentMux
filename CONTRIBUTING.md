@@ -4,8 +4,9 @@
 
 Create a development branch from the current `main` for each feature, bug fix,
 or refactoring task. Push the development branch and open a pull request against
-`main`. Wait for the required GitHub Actions `test` check to pass before merging,
-then synchronize your local `main` with the merged result.
+`main`. When the pull request is approved for merging, enable auto-merge to
+let GitHub merge it after the required GitHub Actions `test` check passes.
+Then synchronize your local `main` with the merged result.
 
 The repository's `Protect main` ruleset requires pull requests and protects
 `main` from direct pushes, force pushes, and deletion. If you already have local

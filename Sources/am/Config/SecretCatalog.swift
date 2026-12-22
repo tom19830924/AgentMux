@@ -15,7 +15,10 @@ struct SecretCatalog {
     let entries: [Entry]
 
     init(config: GatewayFile, secretsFile: String) throws {
-        let storedNames = Set(try SecretStore.load(secretsFile).keys)
+        self.init(config: config, storedNames: Set(try SecretStore.load(secretsFile).keys))
+    }
+
+    init(config: GatewayFile, storedNames: Set<String>) {
         var usagesByName: [String: Set<Usage>] = [:]
 
         for gateway in config.gateways {
