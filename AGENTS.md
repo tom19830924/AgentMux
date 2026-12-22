@@ -8,6 +8,13 @@ AgentMux（`am`）是以 Swift 開發的 macOS CLI。這份規範適用於整個
 - 一次處理一個可驗證的行為。發現範圍外的問題時，另列建議，避免混入本次變更。
 - 只有在使用者明確要求時才執行 commit、push 或發布。
 
+## Git 分支與合併流程
+
+- 新功能、Bug 修復與重構都在開發分支進行。開始新工作時，以最新的 `main` 為基準建立分支，適合的既有開發分支可繼續使用。
+- GitHub 的 `Protect main` Ruleset 保護 `main`，禁止直接 push、強制 push 及刪除分支。所有修改必須透過 Pull Request（PR）合併。
+- 推送開發分支後，建立以 `main` 為目標的 PR，等待 GitHub Actions 的 `test` 檢查通過再合併。合併後同步本機 `main`。
+- 若本機 `main` 已有尚未推送的提交，先建立開發分支保留這些提交，再依 PR 流程處理。
+
 ## 測試驅動開發（TDD）
 
 新增功能與修復 Bug 時，每個行為都依序完成 **Red → Green → Refactor**。
