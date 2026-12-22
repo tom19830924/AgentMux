@@ -123,11 +123,14 @@ func runAm(
 /// `.serialized`: enough of them opening at once gets ENXIO from `openpty`,
 /// which looks like a test failure but is only contention.
 final class TerminalSession {
-    private let primary: Int32
+    private var primary: Int32
+    private var inputPrimary: Int32
+    let originalInputFlags: UInt
     private let process = Process()
     private var captured = Data()
 
-    init(_ arguments: [String], in directory: String, env extra: [String: String] = [:]) throws {
+    init(_ arguments: [String], in directory: String, env extra: [String: String] = [:],
+         separateInput: Bool = false) throws {
         var primaryFD: Int32 = 0
         var replicaFD: Int32 = 0
         guard openpty(&primaryFD, &replicaFD, nil, nil, nil) == 0 else {
@@ -136,11 +139,37 @@ final class TerminalSession {
         primary = primaryFD
         _ = fcntl(primary, F_SETFL, fcntl(primary, F_GETFL, 0) | O_NONBLOCK)
 
+        var inputPrimaryFD = primaryFD
+        var inputReplicaFD = replicaFD
+        if separateInput {
+            // Hang up stdin without losing the output needed to observe cancellation.
+            guard openpty(&inputPrimaryFD, &inputReplicaFD, nil, nil, nil) == 0 else {
+                let error = TerminalSessionError("openpty failed: \(String(cString: strerror(errno)))")
+                close(primaryFD)
+                close(replicaFD)
+                throw error
+            }
+        }
+        // The parent's copies would otherwise keep the ptys open past the child's exit.
+        defer {
+            close(replicaFD)
+            if separateInput { close(inputReplicaFD) }
+        }
+        inputPrimary = inputPrimaryFD
+        var mode = termios()
+        guard tcgetattr(inputReplicaFD, &mode) == 0 else {
+            close(primaryFD)
+            if separateInput { close(inputPrimaryFD) }
+            throw TerminalSessionError("Cannot read initial terminal mode")
+        }
+        originalInputFlags = mode.c_lflag
+
         let replica = FileHandle(fileDescriptor: replicaFD, closeOnDealloc: false)
         process.executableURL = amBinary
         process.arguments = arguments
         process.currentDirectoryURL = URL(fileURLWithPath: directory)
-        process.standardInput = replica
+        process.standardInput = separateInput
+            ? FileHandle(fileDescriptor: inputReplicaFD, closeOnDealloc: false) : replica
         process.standardOutput = replica
         process.standardError = replica
 
@@ -154,23 +183,51 @@ final class TerminalSession {
         process.environment = environment
 
         try process.run()
-        // The parent's copy would otherwise keep the pty open past the child's exit.
-        close(replicaFD)
     }
 
     // MARK: Input
 
     func send(_ text: String) {
         let bytes = Array(text.utf8)
-        _ = bytes.withUnsafeBufferPointer { Darwin.write(primary, $0.baseAddress, $0.count) }
+        _ = bytes.withUnsafeBufferPointer { Darwin.write(inputPrimary, $0.baseAddress, $0.count) }
     }
 
     func sendByte(_ byte: UInt8) {
         var value = byte
-        _ = Darwin.write(primary, &value, 1)
+        _ = Darwin.write(inputPrimary, &value, 1)
     }
 
     func interrupt() { kill(process.processIdentifier, SIGINT) }
+
+    func disconnectInput() {
+        precondition(inputPrimary != primary && inputPrimary >= 0, "Use a separate input terminal")
+        close(inputPrimary)
+        inputPrimary = -1
+    }
+
+    func disconnectTerminal() {
+        precondition(inputPrimary == primary && primary >= 0)
+        close(primary)
+        primary = -1
+        inputPrimary = -1
+    }
+
+    func inputFlags() throws -> UInt {
+        var mode = termios()
+        guard tcgetattr(inputPrimary, &mode) == 0 else {
+            throw TerminalSessionError("Cannot read terminal mode")
+        }
+        return mode.c_lflag
+    }
+
+    func waitForRawMode(timeout: TimeInterval = 2) throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if try inputFlags() & (UInt(ECHO) | UInt(ICANON)) == 0 { return }
+            usleep(10_000)
+        }
+        throw TerminalSessionError("Terminal never entered raw mode")
+    }
 
     // MARK: Output
 
@@ -263,7 +320,8 @@ final class TerminalSession {
 
     deinit {
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        close(primary)
+        if inputPrimary != primary, inputPrimary >= 0 { close(inputPrimary) }
+        if primary >= 0 { close(primary) }
     }
 }
 

@@ -4,9 +4,9 @@ import Foundation
 enum Key: Equatable {
     case up
     case down
-    case enter
     case cancel
-    case character(Character)
+    case ignored
+    case byte(UInt8)
 }
 
 enum Terminal {
@@ -28,37 +28,42 @@ enum Terminal {
         if Terminal.savedTermiosIsValid {
             tcsetattr(STDIN_FILENO, TCSANOW, &Terminal.savedTermios)
         }
-        _ = ansi.showCursorBytes.withUnsafeBufferPointer {
-            Darwin.write(STDOUT_FILENO, $0.baseAddress, $0.count)
-        }
+        Terminal.restoreCursor()
         // Die of the original signal, so the exit status still says "interrupted".
         signal(signalNumber, SIG_DFL)
         raise(signalNumber)
     }
 
+    /// Restoring a cursor is best effort if the terminal has disconnected.
+    private static func restoreCursor() {
+        _ = ansi.showCursorBytes.withUnsafeBufferPointer {
+            Darwin.write(STDOUT_FILENO, $0.baseAddress, $0.count)
+        }
+    }
+
     private static func applying<T>(
         _ configure: (inout termios) -> Void, _ body: () throws -> T
-    ) rethrows -> T {
+    ) throws -> T {
         var original = termios()
-        guard tcgetattr(STDIN_FILENO, &original) == 0 else { return try body() }
+        guard tcgetattr(STDIN_FILENO, &original) == 0 else { throw CancelledError() }
 
         savedTermios = original
         savedTermiosIsValid = true
         if !handlerInstalled {
+            _ = ansi.showCursorBytes
             handlerInstalled = true
             signal(SIGINT, restoreOnSignal)
             signal(SIGTERM, restoreOnSignal)
         }
-
-        var changed = original
-        configure(&changed)
-        tcsetattr(STDIN_FILENO, TCSANOW, &changed)
 
         defer {
             var restore = original
             tcsetattr(STDIN_FILENO, TCSANOW, &restore)
             savedTermiosIsValid = false
         }
+        var changed = original
+        configure(&changed)
+        guard tcsetattr(STDIN_FILENO, TCSANOW, &changed) == 0 else { throw CancelledError() }
         return try body()
     }
 
@@ -66,13 +71,13 @@ enum Terminal {
     ///
     /// The original settings come back through `defer` on every ordinary path,
     /// and through the signal handler when the process is killed outright.
-    static func withRawMode<T>(_ body: () throws -> T) rethrows -> T {
+    static func withRawMode<T>(_ body: () throws -> T) throws -> T {
         try applying({ raw in
             raw.c_lflag &= ~(UInt(ECHO) | UInt(ICANON))
             raw.c_cc.16 = 1  // VMIN: block until at least one byte
             raw.c_cc.17 = 0  // VTIME: no timeout
         }, {
-            defer { write(ansi.showCursor) }
+            defer { restoreCursor() }
             return try body()
         })
     }
@@ -82,19 +87,16 @@ enum Terminal {
     /// with the terminal's own echo there is nothing to replace.
     ///
     /// `prefix` is reprinted on every redraw, since erasing a character means
-    /// clearing the whole line.
-    /// Reads a secret, drawing one dot per character: the length shows, the
-    /// value does not. Raw mode is what makes the substitution possible — with
-    /// the terminal's own echo there is nothing to replace.
-    ///
-    /// `prefix` is reprinted on every redraw, since erasing a character means
     /// clearing the whole line. The key handling itself lives in `SecretEntry`,
     /// where it can be tested without a terminal.
-    static func readSecret(redrawing prefix: String) throws -> String {
+    static func readSecret(prompt: String, redrawing prefix: String) throws -> String {
         try withRawMode {
+            write(prompt)
             var entry = SecretEntry()
             while true {
-                guard let byte = readByte() else { throw CancelledError() }
+                let key = readKey()
+                if key == .cancel { throw CancelledError() }
+                guard case .byte(let byte) = key else { continue }
                 switch entry.feed(byte) {
                 case let .done(value):
                     return value
@@ -108,32 +110,52 @@ enum Terminal {
         }
     }
 
-    static func readKey() -> Key? {
-        guard let first = readByte() else { return nil }
+    static func readKey() -> Key {
+        guard let first = readByte() else { return .cancel }
         switch first {
-        case 0x03, 0x04: return .cancel          // Ctrl-C, Ctrl-D
-        case 0x0D, 0x0A: return .enter
-        case 0x1B:                                // ESC [ A/B, or bare ESC
-            guard let second = readByte() else { return .cancel }
-            guard second == 0x5B, let third = readByte() else { return .cancel }
-            switch third {
-            case 0x41: return .up
-            case 0x42: return .down
-            default: return nil
-            }
-        default:
-            guard let scalar = Unicode.Scalar(UInt32(first)) else { return nil }
-            return .character(Character(scalar))
+        case 0x03, 0x04: return .cancel  // Ctrl-C, Ctrl-D
+        case 0x1B: return readEscapeSequence()
+        default: return .byte(first)
         }
     }
 
-    private static func readByte() -> UInt8? {
+    /// Esc by itself cancels. CSI and SS3 sequences (including application-mode
+    /// arrows and modified keys) must be consumed as a unit, even if ignored.
+    private static func readEscapeSequence() -> Key {
+        let timeout: Int32 = 100  // milliseconds between bytes of an escape sequence
+        guard let second = readByte(timeout: timeout), second == 0x5B || second == 0x4F else {
+            return .cancel
+        }
+        // Bound malformed sequences as well as the wait for each byte.
+        for _ in 0..<64 {
+            guard let byte = readByte(timeout: timeout) else { return .cancel }
+            switch byte {
+            case 0x41: return .up
+            case 0x42: return .down
+            case 0x40...0x7E: return .ignored         // another final byte
+            case 0x20...0x3F: continue                // parameters or intermediates
+            default: return .cancel
+            }
+        }
+        return .cancel
+    }
+
+    private static func readByte(timeout: Int32? = nil) -> UInt8? {
         var byte: UInt8 = 0
-        return read(STDIN_FILENO, &byte, 1) == 1 ? byte : nil
+        while true {
+            if let timeout {
+                var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+                guard poll(&input, 1, timeout) > 0, input.revents & Int16(POLLIN) != 0 else { return nil }
+            }
+            let count = read(STDIN_FILENO, &byte, 1)
+            if count == 1 { return byte }
+            guard count == -1, errno == EINTR else { return nil }
+        }
     }
 
     static func write(_ text: String) {
-        FileHandle.standardOutput.write(Data(text.utf8))
+        // A terminal can disconnect while a prompt is being drawn.
+        try? FileHandle.standardOutput.write(contentsOf: Data(text.utf8))
     }
 }
 
@@ -144,7 +166,6 @@ enum ansi {
         isatty(STDOUT_FILENO) == 1 && ProcessInfo.processInfo.environment["NO_COLOR"] == nil
 
     static let hideCursor = "\u{1B}[?25l"
-    static let showCursor = "\u{1B}[?25h"
     static let showCursorBytes: [UInt8] = Array("\u{1B}[?25h".utf8)
     static let clearLine = "\u{1B}[2K\r"
     static func up(_ count: Int) -> String { count > 0 ? "\u{1B}[\(count)A" : "" }

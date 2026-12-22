@@ -58,11 +58,10 @@ struct TerminalPrompter: Prompter {
         guard !choices.isEmpty else { throw AgentMuxError("Nothing to choose from") }
         var index = choices.firstIndex { $0.value == initial } ?? 0
 
-        Terminal.write("\(ansi.cyan("◆"))  \(message)\n")
-        Terminal.write(ansi.hideCursor)
-        render(choices, selected: index, first: true)
-
-        let chosen: Value? = Terminal.withRawMode {
+        let chosen: Value? = try Terminal.withRawMode {
+            Terminal.write("\(ansi.cyan("◆"))  \(message)\n")
+            Terminal.write(ansi.hideCursor)
+            render(choices, selected: index, first: true)
             while true {
                 switch Terminal.readKey() {
                 case .up:
@@ -71,13 +70,13 @@ struct TerminalPrompter: Prompter {
                 case .down:
                     index = (index + 1) % choices.count
                     render(choices, selected: index, first: false)
-                case .character("k"):
+                case .byte(0x6B):  // k
                     index = (index - 1 + choices.count) % choices.count
                     render(choices, selected: index, first: false)
-                case .character("j"):
+                case .byte(0x6A):  // j
                     index = (index + 1) % choices.count
                     render(choices, selected: index, first: false)
-                case .enter:
+                case .byte(0x0D), .byte(0x0A):
                     return choices[index].value
                 case .cancel:
                     return nil
@@ -126,8 +125,7 @@ struct TerminalPrompter: Prompter {
     func password(_ message: String) throws -> String {
         let prefix = "\(ansi.cyan("│"))  "
         while true {
-            Terminal.write("\(ansi.cyan("◆"))  \(message)\n\(prefix)")
-            let line = try Terminal.readSecret(redrawing: prefix)
+            let line = try Terminal.readSecret(prompt: "\(ansi.cyan("◆"))  \(message)\n\(prefix)", redrawing: prefix)
             Terminal.write("\n")
             if line.isEmpty {
                 Terminal.write("\(ansi.red("▲"))  Required\n")
