@@ -203,6 +203,27 @@ struct TerminalUITests {
         session.interrupt()
     }
 
+    @Test("An invalid base URL and key name are explained and asked again")
+    func validatesURLAndKeyName() throws {
+        let session = try menuSession()
+        session.send("\r")
+        try session.wait(for: "Gateway name")
+        session.send("custom-gateway\r")
+        try session.wait(for: "Base URL")
+        session.send("not-a-url\r")
+        try session.wait(for: "Enter a full URL")
+        session.send("https://api.example.com\r")
+        try session.wait(for: "Which key?")
+        session.send("\r")
+        try session.wait(for: "Name for this key")
+        session.send("has a space\r")
+        try session.wait(for: "Letters, digits, underscores, dots and hyphens only")
+        session.send("valid.key\r")
+        try session.wait(for: "Paste the value for valid.key")
+        session.interrupt()
+        _ = try session.waitUntilExit()
+    }
+
     @Test("Official gateway names are reserved", arguments: ["openai", "anthropic"])
     func reservedOfficialGatewayName(name: String) throws {
         let session = try menuSession()

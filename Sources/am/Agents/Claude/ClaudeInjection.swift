@@ -58,7 +58,7 @@ func claudeSettings(_ config: AgentConfig, _ context: InjectionContext) throws -
             settings.env["ANTHROPIC_AUTH_TOKEN"] = ""
             settings.apiKeyHelper = ""
         } else if let file = context.claudeSettingsFile,
-                  let helper = try readClaudeProjectSettings(at: file)?.parsed["apiKeyHelper"] as? String,
+                  let helper = try readClaudeProjectSettings(at: file)?.apiKeyHelper,
                   isAgentMuxExtensionHelper(helper) {
             // A keyless gateway must not send the editor's previous AgentMux key.
             settings.apiKeyHelper = ""
@@ -69,13 +69,16 @@ func claudeSettings(_ config: AgentConfig, _ context: InjectionContext) throws -
 }
 
 func buildClaudeInjection(_ config: AgentConfig, _ context: InjectionContext) throws -> Injection {
-    var args = try config.commandLineArguments()
+    let args = try config.commandLineArguments()
     let settings = try claudeSettings(config, context)
-    if !settings.isEmpty {
+    let inlineSettings: String?
+    if settings.isEmpty {
+        inlineSettings = nil
+    } else {
         let data = try JSONSerialization.data(
             withJSONObject: settings.jsonObject(), options: [.sortedKeys, .withoutEscapingSlashes]
         )
-        args.insert(contentsOf: ["--settings", String(decoding: data, as: UTF8.self)], at: 0)
+        inlineSettings = String(decoding: data, as: UTF8.self)
     }
-    return Injection(args: args, env: try context.resolver.resolve(config.env))
+    return Injection(configuredArguments: args, inlineSettings: inlineSettings, env: try context.resolver.resolve(config.env))
 }

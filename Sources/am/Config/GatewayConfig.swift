@@ -140,35 +140,34 @@ enum GatewayStore {
         try encode(config).write(to: URL(fileURLWithPath: file), options: .atomic)
     }
 
-    /// Publish the gateway only after its secret is available. On an existing
-    /// project, preserve other gateways and refuse to replace a changed target.
+    /// Create the initial project without overwriting a config created concurrently.
+    static func create(
+        _ gateway: Gateway, in paths: ProjectPaths, pendingSecret: (name: String, value: String)?
+    ) throws {
+        try FileManager.default.createDirectory(atPath: paths.directory, withIntermediateDirectories: true)
+        try SecretStore.withUpdate(at: paths.secretsFile, pending: pendingSecret, createIfMissing: true) {
+            let config = GatewayFile(gateways: [gateway])
+            try ProjectFile.write(encode(config), to: paths.configFile, mode: 0o666, createOnly: true)
+        }
+    }
+
+    /// Publish the gateway only after its secret is available. Preserve other
+    /// gateways and refuse to replace a changed target.
     static func commit(
-        _ gateway: Gateway, replacing previous: Gateway?, in paths: ProjectPaths, creatingProject: Bool,
+        _ gateway: Gateway, replacing previous: Gateway?, in paths: ProjectPaths,
         pendingSecret: (name: String, value: String)?
     ) throws {
-        if creatingProject {
-            try FileManager.default.createDirectory(
-                atPath: paths.directory, withIntermediateDirectories: true
-            )
-        }
-        try SecretStore.withUpdate(
-            at: paths.secretsFile, pending: pendingSecret, createIfMissing: creatingProject
-        ) {
-            if creatingProject {
-                let config = GatewayFile(gateways: [gateway])
-                try ProjectFile.write(encode(config), to: paths.configFile, mode: 0o666, createOnly: true)
-            } else {
-                var config = try load(paths.configFile)
-                guard config.gateway(id: gateway.id) == previous else {
-                    throw AgentMuxError("Gateway \"\(gateway.id)\" changed during setup", hint: "Run `am add` again")
-                }
-                if let index = config.gateways.firstIndex(where: { $0.id == gateway.id }) {
-                    config.gateways[index] = gateway
-                } else {
-                    config.gateways.append(gateway)
-                }
-                try save(config, to: paths.configFile)
+        try SecretStore.withUpdate(at: paths.secretsFile, pending: pendingSecret, createIfMissing: false) {
+            var config = try load(paths.configFile)
+            guard config.gateway(id: gateway.id) == previous else {
+                throw AgentMuxError("Gateway \"\(gateway.id)\" changed during setup", hint: "Run `am add` again")
             }
+            if let index = config.gateways.firstIndex(where: { $0.id == gateway.id }) {
+                config.gateways[index] = gateway
+            } else {
+                config.gateways.append(gateway)
+            }
+            try save(config, to: paths.configFile)
         }
     }
 

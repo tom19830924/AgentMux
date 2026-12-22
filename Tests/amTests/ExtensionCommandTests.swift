@@ -51,6 +51,31 @@ struct ExtensionCommandTests {
 
     // MARK: Writing it the first time
 
+    @Test("The extension prefers a matching editor URL and otherwise remembers the last Claude gateway",
+          arguments: ["https://first.example.com", "https://unknown.example.com", "", nil] as [String?])
+    func preselectsGateway(currentURL: String?) throws {
+        let first = try connectedGateway(id: "first", baseURL: "https://first.example.com", agents: [.claude], label: "First gateway")
+        let last = try connectedGateway(id: "last", baseURL: "https://last.example.com", agents: [.claude, .codex], label: "Last gateway")
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [first, officialGateway(.codex), last, officialGateway(.claude)]))
+        LaunchState.remember(gateway: "last", for: .claude, in: paths.stateFile)
+        if let currentURL {
+            try write("{\"env\":{\"ANTHROPIC_BASE_URL\":\"\(currentURL)\"}}", to: paths)
+        }
+
+        let ui = ScriptedPrompter([])
+        #expect(throws: AgentMuxError.self) { try extensionCommand(paths: paths, prompter: ui) }
+        let choices = try #require(ui.offered["Which gateway?"] as? [Choice<String>])
+        #expect(choices.map(\.value) == ["first", "last", "anthropic"])
+        #expect(choices.map(\.label) == ["First gateway", "Last gateway", "anthropic"])
+        #expect(choices.map(\.hint) == ["https://first.example.com", "https://last.example.com", "Claude Code's own login"])
+        let expected = switch currentURL {
+        case "https://first.example.com": "first"
+        case "": "anthropic"
+        default: "last"
+        }
+        #expect(ui.initialSelections["Which gateway?"] as? String == expected)
+    }
+
     @Test("With no file, it writes one holding just the two keys")
     func createsTheFile() throws {
         let paths = try project()
@@ -75,6 +100,46 @@ struct ExtensionCommandTests {
         let helper = try #require(parsed(paths)["apiKeyHelper"] as? String)
         #expect(helper == "am secret get linkai_key")
         #expect(!helper.contains("/"))
+    }
+
+    @Test("A quoted key name remains one helper argument and the helper can be cleared later")
+    func quotedKeyName() throws {
+        let name = "team's key"
+        let keyed = try connectedGateway(id: "keyed", baseURL: "https://example.com", secretName: name, agents: [.claude])
+        let keyless = try connectedGateway(id: "local", baseURL: "https://local.example.com", agents: [.claude])
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [keyed, keyless]), secrets: [name: "fixture-value"])
+
+        #expect(try extensionCommand(paths: paths, prompter: ScriptedPrompter(["keyed", name])) == 0)
+        let helper = try #require(parsed(paths)["apiKeyHelper"] as? String)
+        try #require(helper == "am secret get 'team'\\''s key'")
+        #expect(isAgentMuxExtensionHelper(helper))
+        #expect(!(try read(paths)).contains("fixture-value"))
+
+        // Run the exact relative helper against the built binary and the fake key.
+        let bin = URL(fileURLWithPath: paths.root).appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("am"), withDestinationURL: amBinary)
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", helper]
+        shell.currentDirectoryURL = URL(fileURLWithPath: paths.root)
+        shell.environment = ["PATH": bin.path + ":/usr/bin:/bin"]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        let fetched = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        shell.waitUntilExit()
+        #expect(shell.terminationStatus == 0)
+        #expect(fetched == "fixture-value")
+
+        let original = try read(paths)
+        let preview = try runAm(["--dry-run", "-g", "local", "claude"], in: paths.root)
+        #expect(preview.status == 0)
+        #expect(preview.stdout.contains("\"apiKeyHelper\" : \"\""))
+        #expect(try read(paths) == original)
+
+        #expect(try extensionCommand(paths: paths, prompter: ScriptedPrompter(["local"])) == 0)
+        #expect(try parsed(paths)["apiKeyHelper"] as? String == "")
     }
 
     /// The file is read by an editor, shown in screenshots, and read over
@@ -336,7 +401,8 @@ struct ExtensionCommandTests {
     }
 
     @Test("A keyless third-party gateway clears AgentMux helpers and preserves custom helpers",
-          arguments: ["am secret get previous_key", "/opt/my-own-script.sh", "am secret get previous_key && /opt/my-own-script.sh"])
+          arguments: ["am secret get previous_key", "/opt/my-own-script.sh", "am secret get previous_key && /opt/my-own-script.sh",
+                      "am secret get 'team key' && /opt/my-own-script.sh"])
     func keylessThirdPartyKeepsTheHelper(helper: String) throws {
         let paths = try projectFixture(
             gateways: GatewayFile(gateways: [

@@ -168,6 +168,7 @@ am codex resume <id>
 
 命令列參數可透過 `ps` 查看。如果 `am` 偵測到解析出的金鑰出現在參數裡，就會停止啟動。
 `am ls` 只列出金鑰名稱和狀態，`--dry-run` 會遮蔽環境變數中的金鑰值。
+預覽的命令會保留實際啟動時的參數順序，必要時加上 Shell 引號以顯示參數界線。AgentMux 產生的 Claude 內嵌 JSON 會單獨格式化顯示。
 
 `am` 透過 `execvp` 把目前的程序交給 Agent，終端機、Ctrl+C 和結束狀態都由 Agent 接手。
 這些啟動參數只對當次執行生效。模型等其他設定仍由各 CLI 管理。
@@ -192,7 +193,7 @@ am extension
 這個指令只會修改兩個欄位。
 
 - `env.ANTHROPIC_BASE_URL` 指定閘道網址。
-- `apiKeyHelper` 記錄取得金鑰的指令和金鑰名稱，實際金鑰仍放在 `.agentmux/secrets.json`。
+- `apiKeyHelper` 記錄取得金鑰的指令和金鑰名稱，必要時會加上 Shell 引號。實際金鑰仍放在 `.agentmux/secrets.json`。
 
 切回 Claude Code 自己的帳號登入時，`am` 會將 `apiKeyHelper` 設為空字串。
 切到免金鑰的第三方閘道時，只會清空之前由 `am extension` 設定的金鑰指令。

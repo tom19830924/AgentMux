@@ -2,26 +2,9 @@
 
 更新於 2026-12-21
 
-**目前進度：Phase 7 #14**
+**目前進度：Phase 10 #21**
 
-剩餘 20 項重構工作、5 項新功能。最近一次測試為 227 項全數通過。
-
-## Phase 7 · 共用設定精靈
-
-- [ ] **#14 拆分 AddCommand** — 分離問答與輸入驗證。
-- [ ] **#15 分離 init 與 add** — 共用問答流程，各自管理初始資料及寫入方式。
-- [ ] **#24 型別化選單選項** — 整理新增 Gateway、官方登入、金鑰及刪除選項的特殊字串。
-
-## Phase 8 · 啟動與預覽
-
-- [ ] **#19 共用 Gateway 選擇** — 整合 CLI 與 Extension 的選擇流程，保留各自的預選方式。
-- [ ] **#16 建立 LaunchPlan** — 集中準備執行檔、參數、環境變數及安全檢查。
-- [ ] **#17 簡化 RunCommand** — 專注協調 Gateway 選擇、預覽與啟動。
-- [ ] **#25 抽離 dry-run** — 依 LaunchPlan 產生預覽，區分注入參數及使用者參數，整理 Claude JSON 的顯示方式。
-
-## Phase 9 · Claude 編輯器設定
-
-- [ ] **#18 拆分 ExtensionCommand** — 分離互動、設定讀取與差異產生，共用 helper 引數處理。
+剩餘 12 項重構工作、5 項新功能。最近一次測試為 236 項全數通過。
 
 ## Phase 10 · CLI 與終端機
 
@@ -48,6 +31,6 @@
 
 - [ ] **F1 `am doctor`** — 檢查專案設定、Agent 執行檔、金鑰缺值及檔案權限。（可開發）
 - [ ] **F2 `am key set <name>`** — 確認受影響的 Gateway 後更新金鑰，遮蔽輸入的金鑰值。（可開發）
-- [ ] **F3 `am extension --dry-run`** — 預覽 Claude 編輯器設定的變更。（Phase 9 後）
-- [ ] **F4 `am edit`** — 編輯 Gateway 的現有端點與設定。（Phase 7 後）
+- [ ] **F3 `am extension --dry-run`** — 預覽 Claude 編輯器設定的變更。（可開發）
+- [ ] **F4 `am edit`** — 編輯 Gateway 的現有端點與設定。（可開發）
 - [ ] **F5 `am ls --json`** — 以 JSON 提供 Gateway、Agent 與金鑰狀態。（Phase 10 後）

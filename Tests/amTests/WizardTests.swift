@@ -7,8 +7,8 @@ import Testing
 /// assert on the questions as well as the result.
 final class ScriptedPrompter: Prompter {
     private(set) var asked: [String] = []
-    private(set) var offered: [String: [Choice]] = [:]
-    private(set) var initialSelections: [String: String] = [:]
+    private(set) var offered: [String: Any] = [:]
+    private(set) var initialSelections: [String: Any] = [:]
     private var queue: [String]
 
     init(_ answers: [String]) { self.queue = answers }
@@ -31,17 +31,28 @@ final class ScriptedPrompter: Prompter {
         return queue.removeFirst()
     }
 
-    func select(_ message: String, _ choices: [Choice], initial: String?) throws -> String {
+    func select<Value: Equatable>(_ message: String, _ choices: [Choice<Value>], initial: Value?) throws -> Value {
         offered[message] = choices
-        initialSelections[message] = initial
+        initialSelections[message] = initial.map { $0 as Any }
         let answer = try take(message)
-        guard let match = choices.first(where: { $0.value == answer || $0.label.contains(answer) })
+        guard let match = choices.first(where: { selectionName($0.value) == answer || $0.label.contains(answer) })
         else {
             throw AgentMuxError(
                 "\"\(message)\" has no option matching \"\(answer)\": \(choices.map(\.label).joined(separator: " / "))"
             )
         }
         return match.value
+    }
+
+    /// Scripts can identify a named choice by its ID or by the displayed label.
+    private func selectionName<Value>(_ value: Value) -> String? {
+        if let name = value as? String { return name }
+        if let agent = value as? Agent { return agent.id }
+        if case let .existing(id)? = value as? GatewayMenuOption { return id }
+        if case let .reuse(name)? = value as? SecretMenuOption { return name }
+        if case let .agent(id)? = value as? DeleteAgentOption { return id }
+        if let confirm = value as? Bool { return confirm ? "delete" : "cancel" }
+        return nil
     }
 
     func text(_ message: String, placeholder _: String?, defaultValue: String?,
@@ -138,7 +149,7 @@ struct AbortTests {
         ])
 
         #expect(throws: (any Error).self) {
-            try addCommand(paths: paths, prompter: ui, creatingProject: true)
+            try initCommand(paths: paths, prompter: ui)
         }
         #expect(ui.asked.last == "Paste the value for my-gateway_key")
         #expect(!FileManager.default.fileExists(atPath: paths.directory))
@@ -183,7 +194,7 @@ struct InitSecretTests {
 
     private func setup(_ choice: [String], in paths: ProjectPaths) throws {
         let ui = ScriptedPrompter(["Add a new gateway", "alpha", "https://example.com"] + choice + ["claude"])
-        _ = try addCommand(paths: paths, prompter: ui, creatingProject: true)
+        _ = try initCommand(paths: paths, prompter: ui)
     }
 
     @Test("An existing gateway file blocks init with or without secrets", arguments: [true, false])
@@ -254,12 +265,14 @@ struct GatewayWriteTests {
     func failedInit(addKey: Bool) throws {
         let paths = ProjectPaths(root: try scratchDirectory())
         let manager = FileManager.default
-        // Simulate a conflicting path appearing after init checked for a config.
-        try manager.createDirectory(atPath: paths.configFile, withIntermediateDirectories: true)
         let choice = addKey ? ["Enter a new key", "extra", "fixture"] : ["No key needed"]
         let ui = ScriptedPrompter(["Add a new gateway", "alpha", "https://example.com"] + choice + ["claude"])
+        // Simulate a conflicting path appearing after init checked for a config.
+        ui.beforeLastAnswer = {
+            try manager.createDirectory(atPath: paths.configFile, withIntermediateDirectories: true)
+        }
         #expect(throws: (any Error).self) {
-            try addCommand(paths: paths, prompter: ui, creatingProject: true)
+            try initCommand(paths: paths, prompter: ui)
         }
         #expect(ui.asked.contains("Which key?"))
         #expect(ui.notes.isEmpty)
@@ -277,7 +290,7 @@ struct GatewayWriteTests {
             try GatewayStore.save(.empty(), to: paths.configFile)
         }
         #expect(throws: (any Error).self) {
-            try addCommand(paths: paths, prompter: ui, creatingProject: true)
+            try initCommand(paths: paths, prompter: ui)
         }
         #expect(try GatewayStore.load(paths.configFile).gateways.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: paths.secretsFile))
@@ -429,17 +442,17 @@ struct CodexLoginTests {
         #expect(try addCommand(paths: paths, prompter: first) == 0)
         let second = ScriptedPrompter(["Use official login", "claude"])
         #expect(try addCommand(paths: paths, prompter: second) == 0)
-        #expect(second.offered["Which gateway?"]?.map(\.label) == ["Add a new gateway", "Use official login"])
-        #expect(second.offered["Which agent?"]?.map(\.value) == ["claude"])
+        #expect((second.offered["Which gateway?"] as? [Choice<GatewayMenuOption>])?.map(\.label) == ["Add a new gateway", "Use official login"])
+        #expect((second.offered["Which agent?"] as? [Choice<Agent>])?.map(\.value) == [.claude])
 
         let third = ScriptedPrompter([])
         #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: third) }
-        #expect(third.offered["Which gateway?"]?.map(\.label) == ["Add a new gateway"])
+        #expect((third.offered["Which gateway?"] as? [Choice<GatewayMenuOption>])?.map(\.label) == ["Add a new gateway"])
 
         #expect(try deleteCommand(paths: paths, prompter: ScriptedPrompter(["openai", "codex", "Delete gateway"])) == 0)
         let fourth = ScriptedPrompter(["Use official login", "codex"])
         #expect(try addCommand(paths: paths, prompter: fourth) == 0)
-        #expect(fourth.offered["Which agent?"]?.map(\.value) == ["codex"])
+        #expect((fourth.offered["Which agent?"] as? [Choice<Agent>])?.map(\.value) == [.codex])
     }
 
     @Test("Official Codex init skips the key menu", arguments: [true, false])
@@ -454,7 +467,7 @@ struct CodexLoginTests {
         }
         let ui = ScriptedPrompter(["Use official login", "codex"])
 
-        #expect(try addCommand(paths: paths, prompter: ui, creatingProject: true) == 0)
+        #expect(try initCommand(paths: paths, prompter: ui) == 0)
         #expect(ui.asked == ["Which gateway?", "Which agent?"])
         #expect(try GatewayStore.load(paths.configFile).gateway(id: "openai")?.agents["codex"] == officialConfig)
         if hasSecrets {
@@ -559,34 +572,13 @@ struct SharedKeyTests {
     @Test("A new gateway still offers existing keys for reuse")
     func reuseIsOffered() throws {
         let paths = try projectWithClaude()
-        var secretChoices: [Choice] = []
-
-        final class Spy: Prompter {
-            let inner: ScriptedPrompter
-            let onSecretQuestion: ([Choice]) -> Void
-            init(_ inner: ScriptedPrompter, _ onSecretQuestion: @escaping ([Choice]) -> Void) {
-                self.inner = inner
-                self.onSecretQuestion = onSecretQuestion
-            }
-            func intro(_ m: String) { inner.intro(m) }
-            func outro(_ m: String) { inner.outro(m) }
-            func select(_ m: String, _ c: [Choice], initial: String?) throws -> String {
-                if m.contains("Which key?") { onSecretQuestion(c) }
-                return try inner.select(m, c, initial: initial)
-            }
-            func text(_ m: String, placeholder: String?, defaultValue: String?,
-                      validate: ((String) -> String?)?) throws -> String {
-                try inner.text(m, placeholder: placeholder, defaultValue: defaultValue, validate: validate)
-            }
-            func password(_ m: String) throws -> String { try inner.password(m) }
-        }
-
-        let ui = Spy(ScriptedPrompter([
+        let ui = ScriptedPrompter([
             "Add a new gateway", "other", "https://api.example.com/v1", "my-gateway_key", "codex",
-        ])) { secretChoices = $0 }
+        ])
 
         _ = try addCommand(paths: paths, prompter: ui)
-        #expect(secretChoices.first?.value == "my-gateway_key")
+        let secretChoices = try #require(ui.offered["Which key?"] as? [Choice<SecretMenuOption>])
+        #expect(secretChoices.first?.value == .reuse("my-gateway_key"))
         #expect(secretChoices.first?.label.contains("Reuse") == true)
     }
 

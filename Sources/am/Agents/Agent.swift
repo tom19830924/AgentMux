@@ -17,8 +17,13 @@ func buildAgentConfig(for agent: Agent, login: GatewayLogin) -> AgentConfig {
 
 /// What a gateway contributes to a launch.
 struct Injection: Equatable {
-    var args: [String] = []
+    var configuredArguments: [String] = []
+    var inlineSettings: String?
     var env: [String: String] = [:]
+
+    var args: [String] {
+        (inlineSettings.map { ["--settings", $0] } ?? []) + configuredArguments
+    }
 }
 
 extension AgentMuxError {

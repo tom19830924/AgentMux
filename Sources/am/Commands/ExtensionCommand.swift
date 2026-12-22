@@ -1,5 +1,3 @@
-import Foundation
-
 /// Writes this project's gateway where Claude Code's editor extension reads
 /// it: `.claude/settings.local.json`.
 ///
@@ -31,8 +29,8 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
     let ui = prompter ?? TerminalPrompter()
 
     let config = try GatewayStore.load(paths.configFile)
-    let candidates = config.gateways(supporting: .claude)
-    guard !candidates.isEmpty else {
+    let picker = GatewayPicker(config: config, agent: .claude)
+    guard !picker.candidates.isEmpty else {
         throw AgentMuxError(
             "No gateway in \(relativeToCurrentDirectory(paths.configFile)) supports claude",
             hint: "Run `am add` to add claude to one of them"
@@ -43,11 +41,13 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
     // the questions, not after them.
     let existing = try readClaudeProjectSettings(at: paths.claudeSettingsFile)
     ui.intro("Write a gateway into \(relativeToCurrentDirectory(paths.claudeSettingsFile))")
-    showCurrent(existing?.parsed, ui: ui)
+    showCurrent(existing, ui: ui)
 
-    let gateway = try chooseGateway(candidates, current: existing?.parsed, paths: paths, ui: ui)
+    let gateway = try chooseGateway(picker, current: existing, paths: paths, ui: ui)
 
-    let claude = gateway.agents["claude"]!
+    guard let claude = gateway.bindings[Agent.claude.id]?.config else {
+        throw AgentMuxError("Gateway \"\(gateway.id)\" has no claude set up")
+    }
     let baseURL = claude.settings?["ANTHROPIC_BASE_URL"] ?? ""
 
     // An empty base URL is how am spells "Claude Code's own login" — it is
@@ -62,46 +62,16 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
         try chooseKey(initial: $0, config: config, paths: paths, ui: ui)
     }
 
-    var text = existing?.text ?? "{\n}\n"
-    guard let withURL = JSONTextEdit.setString(
-        baseURL, at: ["env", "ANTHROPIC_BASE_URL"], in: text
-    ) else { throw cannotEdit(paths) }
-    text = withURL
-
-    // What the helper was, when this run is about to stop it fetching a key.
-    // Printed where the change happens so the old value stays recoverable.
-    let existingHelper = existing?.parsed["apiKeyHelper"] as? String
-    var cleared: String?
-
-    if let key {
-        guard let withHelper = JSONTextEdit.setString(
-            claudeExtensionHelperPrefix + key, at: ["apiKeyHelper"], in: text
-        ) else { throw cannotEdit(paths) }
-        text = withHelper
-    } else if isOwnLogin || existingHelper.map(isAgentMuxExtensionHelper) == true {
-        // Official login overrides inherited helpers, even if this file had no
-        // helper. A keyless third-party gateway only clears one written by am.
-        guard let blanked = JSONTextEdit.setString("", at: ["apiKeyHelper"], in: text)
-        else { throw cannotEdit(paths) }
-        text = blanked
-        if let existingHelper, !existingHelper.isEmpty { cleared = existingHelper }
-    }
-
-    // Claude may record a permission decision while the menu is open.
-    let original = existing.map { Data($0.text.utf8) }
-    guard try ProjectFile.readIfPresent(paths.claudeSettingsFile) == original else {
-        throw AgentMuxError(
-            "\(relativeToCurrentDirectory(paths.claudeSettingsFile)) changed during setup",
-            hint: "Nothing was written. Run am extension again to use the latest settings."
-        )
-    }
-    try writeVerifiedSettings(text, over: existing?.parsed, to: paths.claudeSettingsFile)
+    let edit = try ClaudeExtensionEdit(
+        existing: existing, baseURL: baseURL, keyName: key, file: paths.claudeSettingsFile
+    )
+    try edit.apply()
 
     ui.outro("\(ansi.green("Ready")) \(gateway.displayName)"
         + (key.map { " / \($0)" } ?? "")
         + ansi.dim("   the editor picks this up next time it starts"))
 
-    if let cleared {
+    if let cleared = edit.clearedHelper {
         let reason = isOwnLogin ? "so this gateway uses Claude Code's own login"
             : "because this gateway does not request an AgentMux key"
         ui.note(ansi.dim(
@@ -112,12 +82,11 @@ func extensionCommand(paths suppliedPaths: ProjectPaths? = nil, prompter: Prompt
     return 0
 }
 
-// MARK: Reading what is already there
+// MARK: Showing what is already there
 
-private func showCurrent(_ parsed: [String: Any]?, ui: Prompter) {
-    guard let parsed else { return }
-    let helper = parsed["apiKeyHelper"] as? String
-    let url = (parsed["env"] as? [String: Any])?["ANTHROPIC_BASE_URL"] as? String
+private func showCurrent(_ settings: ClaudeProjectSettings?, ui: Prompter) {
+    let helper = settings?.apiKeyHelper
+    let url = settings?.baseURL
     guard helper != nil || url != nil else { return }
 
     var lines = [ansi.dim("Currently:")]
@@ -129,26 +98,18 @@ private func showCurrent(_ parsed: [String: Any]?, ui: Prompter) {
 // MARK: Asking
 
 private func chooseGateway(
-    _ candidates: [Gateway], current: [String: Any]?, paths: ProjectPaths, ui: Prompter
+    _ picker: GatewayPicker, current: ClaudeProjectSettings?, paths: ProjectPaths, ui: Prompter
 ) throws -> Gateway {
-    let currentURL = (current?["env"] as? [String: Any])?["ANTHROPIC_BASE_URL"] as? String
-    let matching = candidates.first {
+    let currentURL = current?.baseURL
+    let matching = picker.candidates.first {
         $0.agents["claude"]?.settings?["ANTHROPIC_BASE_URL"] == currentURL
     }
     let initial = matching?.id ?? LaunchState.load(paths.stateFile).lastGateway?["claude"]
 
-    let chosen = try ui.select(
-        "Which gateway?",
-        candidates.map { gateway in
-            let url = gateway.agents["claude"]?.settings?["ANTHROPIC_BASE_URL"] ?? ""
-            return Choice(
-                value: gateway.id, label: gateway.displayName,
-                hint: url.isEmpty ? "Claude Code's own login" : url
-            )
-        },
-        initial: initial
-    )
-    return candidates.first { $0.id == chosen }!
+    return try picker.select("Which gateway?", initial: initial, ui: ui) { gateway in
+        let url = gateway.agents["claude"]?.settings?["ANTHROPIC_BASE_URL"] ?? ""
+        return url.isEmpty ? "Claude Code's own login" : url
+    }
 }
 
 /// Which key the helper should fetch. Asked separately from the gateway
@@ -169,61 +130,4 @@ private func chooseKey(
         },
         initial: initial
     )
-}
-
-// MARK: Writing
-
-private func cannotEdit(_ paths: ProjectPaths) -> AgentMuxError {
-    AgentMuxError(
-        "Could not place the settings in \(relativeToCurrentDirectory(paths.claudeSettingsFile))",
-        hint: "Nothing was written. Add \"apiKeyHelper\" and \"env\" by hand, "
-            + "then run this again to fill them in"
-    )
-}
-
-/// Writes the edited text, but only once it has proved that the edit changed
-/// nothing it was not asked to change.
-///
-/// Editing JSON as text is how the file keeps its layout, and it is also how a
-/// subtle mistake could drop a member or break a nesting. Comparing what the
-/// two documents say — apart from the two keys that are ours — turns that
-/// class of mistake into a refusal instead of a damaged file.
-func writeVerifiedSettings(_ text: String, over before: [String: Any]?, to file: String) throws {
-    guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
-          let parsed = object as? [String: Any]
-    else { throw verificationFailed(file) }
-
-    if let before, !sameApartFromOurs(before, parsed) {
-        throw verificationFailed(file)
-    }
-
-    try FileManager.default.createDirectory(
-        atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true
-    )
-    if before == nil {
-        try ProjectFile.write(Data(text.utf8), to: file, mode: 0o600, createOnly: true)
-    } else {
-        try Data(text.utf8).write(to: URL(fileURLWithPath: file), options: .atomic)
-    }
-}
-
-private func verificationFailed(_ file: String) -> AgentMuxError {
-    AgentMuxError(
-        "The edit to \(relativeToCurrentDirectory(file)) would have changed something else",
-        hint: "Nothing was written. This is a bug in am; please report the file's shape"
-    )
-}
-
-/// Both documents with `apiKeyHelper` and `env.ANTHROPIC_BASE_URL` removed.
-private func sameApartFromOurs(_ before: [String: Any], _ after: [String: Any]) -> Bool {
-    func stripped(_ object: [String: Any]) -> NSDictionary {
-        var copy = object
-        copy["apiKeyHelper"] = nil
-        if var env = copy["env"] as? [String: Any] {
-            env["ANTHROPIC_BASE_URL"] = nil
-            copy["env"] = env.isEmpty ? nil : env
-        }
-        return copy as NSDictionary
-    }
-    return stripped(before) == stripped(after)
 }

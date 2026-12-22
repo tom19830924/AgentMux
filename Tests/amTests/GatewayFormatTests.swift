@@ -67,9 +67,9 @@ struct GatewayFormatTests {
     @Test("The wizard saves one shared base URL and secret name for two agents")
     func sharedGatewayIsCompact() throws {
         let paths = ProjectPaths(root: try scratchDirectory())
-        #expect(try addCommand(paths: paths, prompter: ScriptedPrompter([
+        #expect(try initCommand(paths: paths, prompter: ScriptedPrompter([
             "Add a new gateway", "mixroute", "https://api.mixroute.ai", "Enter a new key", "mixroute_key", "fixture", "claude",
-        ]), creatingProject: true) == 0)
+        ])) == 0)
         let secrets = URL(fileURLWithPath: paths.secretsFile)
         let originalSecrets = try Data(contentsOf: secrets)
         let ui = ScriptedPrompter(["mixroute", "codex"])
@@ -193,9 +193,9 @@ struct GatewayFormatTests {
           arguments: [true, false])
     func perAgentConnection(usesKey: Bool) throws {
         let paths = ProjectPaths(root: try scratchDirectory())
-        #expect(try addCommand(paths: paths, prompter: ScriptedPrompter([
+        #expect(try initCommand(paths: paths, prompter: ScriptedPrompter([
             "Add a new gateway", "mixroute", "https://api.mixroute.ai", "Enter a new key", "mixroute_key", "fixture", "claude",
-        ]), creatingProject: true) == 0)
+        ])) == 0)
         var config = try GatewayStore.load(paths.configFile)
         let connection = GatewayConnection(baseURL: "https://other.example.com/v1", secretName: usesKey ? "other_key" : nil)
         try config.gateways[0].setConnection(connection, for: .codex)
@@ -229,7 +229,7 @@ struct GatewayFormatTests {
     @Test("Official login stays compact and requires no base URL or key", arguments: Agent.allCases)
     func officialConfig(agent: Agent) throws {
         let paths = ProjectPaths(root: try scratchDirectory())
-        #expect(try addCommand(paths: paths, prompter: ScriptedPrompter(["Use official login", agent.id]), creatingProject: true) == 0)
+        #expect(try initCommand(paths: paths, prompter: ScriptedPrompter(["Use official login", agent.id])) == 0)
         let gateway = try #require((try json(paths)["gateways"] as? [[String: Any]])?.first)
         #expect(Set(gateway.keys) == ["id", "agents"])
         #expect(gateway["agents"] as? [String] == [agent.id])

@@ -5,6 +5,11 @@ struct GatewayConnection: Codable, Equatable {
     let baseURL: String?
     let secretName: String?
 
+    static func isValidBaseURL(_ value: String) -> Bool {
+        guard let url = URL(string: value) else { return false }
+        return url.scheme != nil && url.host != nil
+    }
+
     func validatedLogin(gatewayID: String) throws -> GatewayLogin {
         if Agent.officialAgent(forGatewayID: gatewayID) != nil {
             guard baseURL == nil else {
@@ -16,7 +21,7 @@ struct GatewayConnection: Codable, Equatable {
             return .official
         }
 
-        guard let baseURL, let url = URL(string: baseURL), url.scheme != nil, url.host != nil else {
+        guard let baseURL, Self.isValidBaseURL(baseURL) else {
             throw AgentMuxError("Gateway \"\(gatewayID)\" needs a valid baseURL")
         }
         if let secretName, wholeSecretReference(SecretReference.template(for: secretName)) != secretName {

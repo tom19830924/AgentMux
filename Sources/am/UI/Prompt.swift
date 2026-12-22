@@ -1,19 +1,19 @@
-struct Choice {
-    let value: String
+struct Choice<Value: Equatable> {
+    let value: Value
     let label: String
     var hint: String?
 
-    init(value: String, label: String, hint: String? = nil) {
+    init(value: Value, label: String, hint: String? = nil) {
         self.value = value
         self.label = label
         self.hint = hint
     }
 }
 
-func gatewayChoice(_ gateway: Gateway) -> Choice {
+func gatewayChoice<Value: Equatable>(_ gateway: Gateway, value: Value) -> Choice<Value> {
     let label = gateway.displayName == gateway.id ? gateway.id : "\(gateway.displayName) (\(gateway.id))"
     let agents = gateway.agents.keys.sorted().joined(separator: ", ")
-    return Choice(value: gateway.id, label: label, hint: agents.isEmpty ? "No agents set up yet" : agents)
+    return Choice(value: value, label: label, hint: agents.isEmpty ? "No agents set up yet" : agents)
 }
 
 /// The questions the add wizard asks, behind a protocol so the flow can be
@@ -21,7 +21,7 @@ func gatewayChoice(_ gateway: Gateway) -> Choice {
 protocol Prompter {
     func intro(_ message: String)
     func outro(_ message: String)
-    func select(_ message: String, _ choices: [Choice], initial: String?) throws -> String
+    func select<Value: Equatable>(_ message: String, _ choices: [Choice<Value>], initial: Value?) throws -> Value
     func text(_ message: String, placeholder: String?, defaultValue: String?,
               validate: ((String) -> String?)?) throws -> String
     func password(_ message: String) throws -> String
@@ -35,7 +35,7 @@ extension Prompter {
 }
 
 extension Prompter {
-    func select(_ message: String, _ choices: [Choice]) throws -> String {
+    func select<Value: Equatable>(_ message: String, _ choices: [Choice<Value>]) throws -> Value {
         try select(message, choices, initial: nil)
     }
 
@@ -54,7 +54,7 @@ struct TerminalPrompter: Prompter {
         Terminal.write("\(ansi.cyan("└"))  \(message)\n")
     }
 
-    func select(_ message: String, _ choices: [Choice], initial: String?) throws -> String {
+    func select<Value: Equatable>(_ message: String, _ choices: [Choice<Value>], initial: Value?) throws -> Value {
         guard !choices.isEmpty else { throw AgentMuxError("Nothing to choose from") }
         var index = choices.firstIndex { $0.value == initial } ?? 0
 
@@ -62,7 +62,7 @@ struct TerminalPrompter: Prompter {
         Terminal.write(ansi.hideCursor)
         render(choices, selected: index, first: true)
 
-        let chosen: String? = Terminal.withRawMode {
+        let chosen: Value? = Terminal.withRawMode {
             while true {
                 switch Terminal.readKey() {
                 case .up:
@@ -96,7 +96,7 @@ struct TerminalPrompter: Prompter {
         return chosen
     }
 
-    private func render(_ choices: [Choice], selected: Int, first: Bool) {
+    private func render<Value: Equatable>(_ choices: [Choice<Value>], selected: Int, first: Bool) {
         if !first { Terminal.write(ansi.up(choices.count)) }
         for (offset, choice) in choices.enumerated() {
             let marker = offset == selected ? ansi.cyan("❯") : " "
