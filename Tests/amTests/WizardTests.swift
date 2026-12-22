@@ -435,7 +435,7 @@ struct FirstRunTests {
 struct CodexLoginTests {
     private let officialConfig = AgentConfig(args: ["-c", "model_provider=\"openai\""])
 
-    @Test("Configured official gateways are hidden and the choice disappears once both exist")
+    @Test("Configured official gateways are hidden and the choice disappears once all exist")
     func hidesConfiguredOfficialGateways() throws {
         let paths = try scratchProject()
         let first = ScriptedPrompter(["Use official login", "codex"])
@@ -443,16 +443,20 @@ struct CodexLoginTests {
         let second = ScriptedPrompter(["Use official login", "claude"])
         #expect(try addCommand(paths: paths, prompter: second) == 0)
         #expect((second.offered["Which gateway?"] as? [Choice<GatewayMenuOption>])?.map(\.label) == ["Add a new gateway", "Use official login"])
-        #expect((second.offered["Which agent?"] as? [Choice<Agent>])?.map(\.value) == [.claude])
+        #expect((second.offered["Which agent?"] as? [Choice<Agent>])?.map(\.value) == [.claude, .agy])
 
-        let third = ScriptedPrompter([])
-        #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: third) }
-        #expect((third.offered["Which gateway?"] as? [Choice<GatewayMenuOption>])?.map(\.label) == ["Add a new gateway"])
+        let third = ScriptedPrompter(["Use official login", "agy"])
+        #expect(try addCommand(paths: paths, prompter: third) == 0)
+        #expect((third.offered["Which agent?"] as? [Choice<Agent>])?.map(\.value) == [.agy])
+
+        let fourth = ScriptedPrompter([])
+        #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: fourth) }
+        #expect((fourth.offered["Which gateway?"] as? [Choice<GatewayMenuOption>])?.map(\.label) == ["Add a new gateway"])
 
         #expect(try deleteCommand(paths: paths, prompter: ScriptedPrompter(["openai", "codex", "Delete gateway"])) == 0)
-        let fourth = ScriptedPrompter(["Use official login", "codex"])
-        #expect(try addCommand(paths: paths, prompter: fourth) == 0)
-        #expect((fourth.offered["Which agent?"] as? [Choice<Agent>])?.map(\.value) == [.codex])
+        let fifth = ScriptedPrompter(["Use official login", "codex"])
+        #expect(try addCommand(paths: paths, prompter: fifth) == 0)
+        #expect((fifth.offered["Which agent?"] as? [Choice<Agent>])?.map(\.value) == [.codex])
     }
 
     @Test("Official Codex init skips the key menu", arguments: [true, false])

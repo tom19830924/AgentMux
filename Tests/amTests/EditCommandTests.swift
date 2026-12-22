@@ -7,10 +7,12 @@ import Testing
 struct EditCommandTests {
     private func project() throws -> ProjectPaths {
         let alpha = try connectedGateway(id: "alpha", baseURL: "https://old.example.com",
-                                         secretName: "shared", agents: [.claude, .codex], label: "Alpha Gateway")
+                                         secretName: "shared", agents: [.claude, .codex, .agy], label: "Alpha Gateway")
         let beta = try connectedGateway(id: "beta", baseURL: "https://beta.example.com",
                                         secretName: "shared", agents: [.codex])
-        let gateways = try GatewayFile(gateways: [officialGateway(.codex), alpha, beta, officialGateway(.claude)])
+        let gateways = try GatewayFile(gateways: [
+            officialGateway(.codex), alpha, beta, officialGateway(.claude), officialGateway(.agy),
+        ])
         return try projectFixture(gateways: gateways, secrets: ["shared": "fixture-old", "other": "fixture-other"])
     }
 
@@ -29,6 +31,7 @@ struct EditCommandTests {
         try session.wait(for: "beta")
         #expect(!session.plain.contains("openai"))
         #expect(!session.plain.contains("anthropic"))
+        #expect(!session.plain.contains("google"))
         session.send("\r")
         try session.wait(for: "Base URL (https://old.example.com)")
         session.send("not-a-url\r")
@@ -45,7 +48,7 @@ struct EditCommandTests {
 
         let config = try GatewayStore.load(paths.configFile)
         let expected = try connectedGateway(id: "alpha", baseURL: "https://new.example.com/v1",
-                                            secretName: "shared", agents: [.claude, .codex], label: "Alpha Gateway")
+                                            secretName: "shared", agents: [.claude, .codex, .agy], label: "Alpha Gateway")
         #expect(config.gateway(id: "alpha") == expected)
         #expect(config.gateways.filter { $0.id != "alpha" } == original.gateways.filter { $0.id != "alpha" })
         #expect(try Data(contentsOf: file) == originalSecrets)
@@ -86,7 +89,7 @@ struct EditCommandTests {
         let config = try GatewayStore.load(paths.configFile)
         let expected = try connectedGateway(id: "alpha", baseURL: "https://old.example.com",
                                             secretName: reuseOther ? "other" : nil,
-                                            agents: [.claude, .codex], label: "Alpha Gateway")
+                                            agents: [.claude, .codex, .agy], label: "Alpha Gateway")
         #expect(config.gateway(id: "alpha") == expected)
         #expect(config.gateway(id: "beta") == original.gateway(id: "beta"))
         #expect(try Data(contentsOf: file) == originalSecrets)

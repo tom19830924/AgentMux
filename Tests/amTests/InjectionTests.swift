@@ -116,6 +116,65 @@ struct CodexInjectionTests {
     }
 }
 
+@Suite("Antigravity injection")
+struct AgyInjectionTests {
+    @Test("Settings ride on --settings as top-level JSON; the key stays in the environment")
+    func settingsAndEnv() throws {
+        let config = AgentConfig(
+            settings: ["modelProvider": ""],
+            env: [
+                "AGY_LLM_GATEWAY_URL": "https://api.example.com",
+                "AGY_LLM_GATEWAY_API_KEY": "${secret:my-gateway_key}",
+            ]
+        )
+        let injection = try buildAgyInjection(config, context(resolver()))
+
+        #expect(injection.args.first == "--settings")
+        let payload = try JSONSerialization.jsonObject(
+            with: Data(injection.args[1].utf8)) as! [String: String]
+        #expect(payload == ["modelProvider": ""])
+        #expect(injection.env == [
+            "AGY_LLM_GATEWAY_URL": "https://api.example.com",
+            "AGY_LLM_GATEWAY_API_KEY": TOKEN,
+        ])
+        #expect(!injection.args.joined(separator: " ").contains(TOKEN))
+    }
+
+    @Test("Official login clears modelProvider, isolates the server, and clears any inherited gateway env vars")
+    func officialLogin() throws {
+        let config = buildAgyConfig(.official)
+        let injection = try buildAgyInjection(config, context(resolver()))
+
+        #expect(injection.args == ["--settings", #"{"modelProvider":""}"#, "--no-server"])
+        #expect(injection.env == [
+            "AGY_LLM_GATEWAY_URL": "",
+            "AGY_LLM_GATEWAY_API_KEY": "",
+        ])
+    }
+
+    @Test("Empty settings omit --settings")
+    func emptySettingsOmitFlag() throws {
+        let injection = try buildAgyInjection(AgentConfig(args: ["--continue"]), context(resolver()))
+        #expect(injection.inlineSettings == nil)
+        #expect(injection.args == ["--continue"])
+    }
+
+    @Test("Secret markers in settings keys or values are refused before reading a secret",
+          arguments: [
+            ["modelProvider": "${secret:my-gateway_key}"],
+            ["modelProvider": "${secret:unfinished"],
+            ["${secret:my-gateway_key}": "gemini"],
+          ])
+    func rejectsSecretMarkersInSettings(settings: [String: String]) throws {
+        let secrets = resolver()
+        let error = #expect(throws: AgentMuxError.self) {
+            _ = try buildAgyInjection(AgentConfig(settings: settings), context(secrets))
+        }
+        #expect(error?.message.contains("command line") == true)
+        #expect(secrets.disclosed.isEmpty)
+    }
+}
+
 @Suite("Handling secrets")
 struct SecretTests {
     @Test("Gateway arguments reject references before reading a secret", arguments: Agent.allCases, [

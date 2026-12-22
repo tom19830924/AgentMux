@@ -37,6 +37,15 @@ struct GatewayFormatTests {
             if usesKey { args += ["-c", "model_providers.custom.env_key=\"AGENTMUX_CODEX_KEY\""] }
             args += ["-c", "model_provider=\"custom\""]
             #expect(config == AgentConfig(args: args, env: usesKey ? ["AGENTMUX_CODEX_KEY": "${secret:shared_key}"] : nil))
+        case .agy:
+            #expect(config == AgentConfig(
+                settings: ["modelProvider": ""],
+                args: ["--no-server"],
+                env: [
+                    "AGY_LLM_GATEWAY_URL": baseURL,
+                    "AGY_LLM_GATEWAY_API_KEY": usesKey ? "${secret:shared_key}" : "",
+                ]
+            ))
         }
     }
 
@@ -49,10 +58,20 @@ struct GatewayFormatTests {
             #expect(config == AgentConfig(settings: ["ANTHROPIC_BASE_URL": "", "ANTHROPIC_AUTH_TOKEN": ""]))
         case .codex:
             #expect(config == AgentConfig(args: ["-c", "model_provider=\"openai\""]))
+        case .agy:
+            #expect(config == AgentConfig(
+                settings: ["modelProvider": ""],
+                args: ["--no-server"],
+                env: [
+                    "AGY_LLM_GATEWAY_URL": "",
+                    "AGY_LLM_GATEWAY_API_KEY": "",
+                ]
+            ))
         }
-        let otherAgent: Agent = agent == .claude ? .codex : .claude
-        #expect(throws: AgentMuxError.self) {
-            try connection.agentConfig(for: otherAgent, gatewayID: agent.officialId)
+        for otherAgent in Agent.allCases where otherAgent != agent {
+            #expect(throws: AgentMuxError.self) {
+                try connection.agentConfig(for: otherAgent, gatewayID: agent.officialId)
+            }
         }
     }
 
@@ -118,7 +137,7 @@ struct GatewayFormatTests {
     func fullGatewayIsRefused() throws {
         let paths = try projectFixture(secrets: ["mixroute_key": "fixture"])
         let file = URL(fileURLWithPath: paths.configFile)
-        let original = Data(#"{"version":2,"gateways":[{"id":"mixroute","baseURL":"https://api.mixroute.ai","secretName":"mixroute_key","agents":["claude","codex"]}]}"#.utf8)
+        let original = Data(#"{"version":2,"gateways":[{"id":"mixroute","baseURL":"https://api.mixroute.ai","secretName":"mixroute_key","agents":["agy","claude","codex"]}]}"#.utf8)
         try original.write(to: file)
         let ui = ScriptedPrompter(["mixroute"])
 
@@ -146,11 +165,13 @@ struct GatewayFormatTests {
     func compactFileIsReadable() throws {
         let paths = try projectFixture(secrets: ["mixroute_key": "fixture-key-value"])
         let file = URL(fileURLWithPath: paths.configFile)
-        let original = Data(#"{"version":2,"gateways":[{"id":"mixroute","baseURL":"https://api.mixroute.ai","secretName":"mixroute_key","agents":["claude","codex"]}]}"#.utf8)
+        let original = Data(#"{"version":2,"gateways":[{"id":"mixroute","baseURL":"https://api.mixroute.ai","secretName":"mixroute_key","agents":["agy","claude","codex"]}]}"#.utf8)
         try original.write(to: file)
 
         let config = try GatewayStore.load(paths.configFile)
-        #expect(config.gateway(id: "mixroute")?.agents == ["claude": generated(.claude), "codex": generated(.codex)])
+        #expect(config.gateway(id: "mixroute")?.agents == [
+            "agy": generated(.agy), "claude": generated(.claude), "codex": generated(.codex),
+        ])
         let list = try runAm(["ls"], in: paths.root)
         #expect(list.status == 0)
         #expect(list.stdout.contains("mixroute_key"))
@@ -266,6 +287,8 @@ struct GatewayFormatTests {
         #"{"id":"anthropic","mode":"official","agents":["claude","codex"]}"#,
         #"{"id":"openai","agents":[]}"#,
         #"{"id":"openai","agents":["codex"],"baseURL":"https://example.com"}"#,
+        #"{"id":"google","agents":["agy"],"baseURL":"https://example.com"}"#,
+        #"{"id":"google","agents":["claude"]}"#,
         #"{"id":"anthropic","agents":["claude"],"secretName":"key"}"#,
         #"{"id":"openai","agents":["codex"],"agentConfigs":{"codex":{"args":["--profile","custom"]}}}"#,
         #"{"id":"anthropic","agents":["claude"],"agentOverrides":{"claude":{"baseURL":"https://example.com"}}}"#,

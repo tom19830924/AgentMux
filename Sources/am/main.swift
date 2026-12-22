@@ -44,7 +44,7 @@ func helpText() -> String {
       am claude --resume <id>      Everything after the agent is the agent's own
       am codex resume <id>         Codex spells the same thing as a subcommand
 
-    Running claude or codex directly is unaffected: they read their own settings as before.
+    Running claude, codex or agy directly is unaffected: they read their own settings as before.
 
     """
 }

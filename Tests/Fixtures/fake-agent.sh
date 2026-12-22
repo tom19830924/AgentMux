@@ -6,7 +6,7 @@ import json, os, subprocess, sys
 argv = sys.argv[1:]
 report = {"argv": argv, "env": {}, "settings": None, "helperKey": None}
 for k, v in os.environ.items():
-    if k.startswith(("ANTHROPIC_", "AGENTMUX_FAKE_")):
+    if k.startswith(("ANTHROPIC_", "AGENTMUX_FAKE_", "AGY_LLM_GATEWAY_")):
         report["env"][k] = v
 if "--settings" in argv:
     report["settings"] = json.loads(argv[argv.index("--settings") + 1])
