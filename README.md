@@ -57,6 +57,7 @@ am --dry-run codex
 
 ```sh
 am add                    # 新增閘道，或讓既有閘道支援另一個 Agent
+am edit                   # 修改既有第三方閘道的 Base URL 或金鑰設定
 am delete                 # 刪除閘道或個別 Agent 設定，保留 API 金鑰
 am key set                # 從選單選擇要更新的金鑰
 am key set my-gateway_key # 直接指定要更新的金鑰名稱
@@ -67,6 +68,11 @@ am --dry-run claude       # 預覽 Claude Code 的啟動設定
 am extension              # 設定 VS Code 的 Claude Code 擴充套件
 am --help                 # 查看完整用法
 ```
+
+執行 `am edit`，選擇第三方閘道後輸入新的 Base URL，直接按 Enter 可沿用現有網址。
+接著選擇原有金鑰、其他金鑰、新金鑰或免金鑰，確認後儲存。
+共用閘道設定的 Agent 都會套用修改，個別 Agent 的覆寫及進階設定則會保留。
+官方登入和沒有共用設定的進階閘道不會出現在選單。
 
 執行 `am delete`，先選擇閘道，再選擇要移除的 Agent。選擇 `All agents` 或最後一個 Agent 時，確認後會刪除整個閘道。
 `secrets.json` 中的金鑰會全部保留，下次執行 `am add` 時仍可沿用。

@@ -146,12 +146,16 @@ enum SecretStore {
     /// rename is atomic; recovery across both files requires a caught error.
     static func withUpdate(
         at file: String, pending: (name: String, value: String)?, createIfMissing: Bool,
+        newSecretOnly: Bool = false,
         commit: () throws -> Void
     ) throws {
         guard pending != nil || createIfMissing else { return try commit() }
         let original = try ProjectFile.readIfPresent(file)
         var secrets = try original.map { try decode($0, file: file) } ?? [:]
         if let pending {
+            if newSecretOnly, secrets[pending.name] != nil {
+                throw AgentMuxError("Key \"\(pending.name)\" already exists", hint: "Run `am edit` again")
+            }
             secrets[pending.name] = pending.value
         } else if original != nil {
             return try commit()

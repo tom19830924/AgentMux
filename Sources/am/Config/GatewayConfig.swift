@@ -30,14 +30,18 @@ struct AgentConfig: Codable, Equatable {
 struct GatewayAgent: Equatable {
     let config: AgentConfig
     let connection: GatewayConnection?
+    /// Explicit overrides stay independent even when their values match the default.
+    let inheritsSharedConnection: Bool
 
     init(config: AgentConfig) {
         self.config = config
         connection = nil
+        inheritsSharedConnection = false
     }
 
-    init(connection: GatewayConnection, agent: Agent, gatewayID: String) throws {
+    init(connection: GatewayConnection, agent: Agent, gatewayID: String, inheritsSharedConnection: Bool) throws {
         self.connection = connection
+        self.inheritsSharedConnection = inheritsSharedConnection
         config = try connection.agentConfig(for: agent, gatewayID: gatewayID)
     }
 }
@@ -47,7 +51,7 @@ struct Gateway: Equatable {
     /// Optional: when absent the id is shown in the menu. `am add` asks for one
     /// name and uses it for both, so it normally stays absent.
     var label: String?
-    let sharedConnection: GatewayConnection?
+    private(set) var sharedConnection: GatewayConnection?
     private(set) var bindings: [String: GatewayAgent]
 
     init(id: String, label: String?, agents: [String: AgentConfig], sharedConnection: GatewayConnection? = nil) {
@@ -59,8 +63,25 @@ struct Gateway: Equatable {
 
     var agents: [String: AgentConfig] { bindings.mapValues(\.config) }
 
-    mutating func setConnection(_ connection: GatewayConnection, for agent: Agent) throws {
-        bindings[agent.id] = try GatewayAgent(connection: connection, agent: agent, gatewayID: id)
+    mutating func setConnection(
+        _ connection: GatewayConnection, for agent: Agent, inheritsSharedConnection: Bool? = nil
+    ) throws {
+        bindings[agent.id] = try GatewayAgent(
+            connection: connection, agent: agent, gatewayID: id,
+            inheritsSharedConnection: inheritsSharedConnection ?? (connection == sharedConnection)
+        )
+    }
+
+    mutating func updateSharedConnection(_ connection: GatewayConnection) throws {
+        _ = try connection.validatedLogin(gatewayID: id)
+        var updated = bindings
+        for (agentID, binding) in bindings where binding.inheritsSharedConnection {
+            updated[agentID] = try GatewayAgent(
+                connection: connection, agent: Agent.named(agentID), gatewayID: id, inheritsSharedConnection: true
+            )
+        }
+        sharedConnection = connection
+        bindings = updated
     }
 
     mutating func removeAgent(_ id: String) {
@@ -155,12 +176,19 @@ enum GatewayStore {
     /// gateways and refuse to replace a changed target.
     static func commit(
         _ gateway: Gateway, replacing previous: Gateway?, in paths: ProjectPaths,
-        pendingSecret: (name: String, value: String)?
+        pendingSecret: (name: String, value: String)?, newSecretOnly: Bool = false
     ) throws {
-        try SecretStore.withUpdate(at: paths.secretsFile, pending: pendingSecret, createIfMissing: false) {
+        try SecretStore.withUpdate(at: paths.secretsFile, pending: pendingSecret, createIfMissing: false,
+                                   newSecretOnly: newSecretOnly) {
             var config = try load(paths.configFile)
             guard config.gateway(id: gateway.id) == previous else {
-                throw AgentMuxError("Gateway \"\(gateway.id)\" changed during setup", hint: "Run `am add` again")
+                throw AgentMuxError("Gateway \"\(gateway.id)\" changed during setup", hint: "Run the command again")
+            }
+            if newSecretOnly, let pendingSecret {
+                let catalog = SecretCatalog(config: config, storedNames: [])
+                if catalog.entries.contains(where: { $0.name == pendingSecret.name }) {
+                    throw AgentMuxError("Key \"\(pendingSecret.name)\" is now in use", hint: "Run `am edit` again")
+                }
             }
             if let index = config.gateways.firstIndex(where: { $0.id == gateway.id }) {
                 config.gateways[index] = gateway
