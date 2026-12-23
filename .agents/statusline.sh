@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Antigravity CLI (agy) 狀態列：對話標題、模型、上下文、快取經過時間與冷重寫估算、累計用量
+# Antigravity CLI (agy) 狀態列：對話標題、模型、上下文、快取經過時間與冷重寫估算、累計用量、剩餘額度
 
 input=$(cat)
 
@@ -71,6 +71,33 @@ printf '%s' "$input" | jq -r --argjson now "$(date +%s)" --argjson st "$stats" '
     elif . < 3600 then "\((. / 60) | floor)m\(. % 60)s"
     else "\((. / 3600) | floor)h\(((. % 3600) / 60) | floor)m" end;
 
+  def clamp_pct: if . < 0 then 0 elif . > 100 then 100 else . end;
+  def qbadge($label; $pct):
+    ($pct | clamp_pct) as $p
+    | "\($label) \($p)%"
+    | if   $p <= 20 then bad
+      elif $p <= 50 then warn
+      else ok end;
+  def active_bucket($b):
+    ($b | type) == "object"
+    and (($b.disabled // false) | not)
+    and ($b.remaining_fraction | type) == "number";
+  def pick_quota($q; $is_3p; $win):
+    if ($q | type) != "object" then null
+    else
+      ($q | to_entries | map(select(active_bucket(.value)))) as $entries
+      | (if $is_3p then
+           [ ($entries[] | select(.key == "3p-\($win)")),
+             ($entries[] | select(.key | test("(^|[-_])(3p|claude|gpt|openai).*[-_]\($win)$"; "i"))) ]
+         else
+           [ ($entries[] | select(.key == "gemini-\($win)")),
+             ($entries[] | select(.key | test("gemini.*[-_]\($win)$"; "i"))),
+             ($entries[] | select((.key | test("(^|[-_])\($win)$"; "i")) and (.key | test("(^|[-_])(3p|claude|gpt|openai)"; "i") | not))) ]
+         end)
+      | first // null
+      | if . != null then .value else null end
+    end;
+
   (" " + ("│" | sep) + " ") as $s
   | ((.conversation_title // .session_name // "") | if type == "string" then . else "" end) as $raw_title
   | (if $raw_title != "" then ($raw_title | name) + $s else "" end) as $title
@@ -113,9 +140,19 @@ printf '%s' "$input" | jq -r --argjson now "$(date +%s)" --argjson st "$stats" '
   | (.cost.total_cost_usd // .cost.total_usd // null) as $cost
   | (if ($cost | type) == "number" and $cost > 0 then (" ($\($cost | money))" | dim) else "" end) as $cost_str
 
+  | (($raw_model + " " + (if (.model | type) == "object" then (.model.id // "") else "" end))
+     | ascii_downcase
+     | test("claude|opus|sonnet|haiku|fable|gpt|openai|codex|\\bo[134]\\b")) as $is_3p
+  | pick_quota(.quota; $is_3p; "5h") as $q5
+  | pick_quota(.quota; $is_3p; "weekly") as $q7
+  | ([ (if $q5 != null then qbadge("5h"; ($q5.remaining_fraction * 100) | round) else empty end),
+       (if $q7 != null then qbadge("7d"; ($q7.remaining_fraction * 100) | round) else empty end) ]
+     | if length > 0 then $s + join(" · " | dim) else "" end) as $quota
+
   | $title
   + $m
   + $s + $ctxs
   + $s + $cache
   + $s + ($total | human) + (" tok" | dim) + $cost_str
+  + $quota
 '

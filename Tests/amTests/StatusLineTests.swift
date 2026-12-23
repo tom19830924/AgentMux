@@ -149,3 +149,335 @@ struct CodexStatusLineTests {
         #expect(report.argv.contains { $0.hasPrefix("tui.status_line_provider=") })
     }
 }
+
+@Suite("Project status line scripts", .serialized)
+struct StatusLineScriptTests {
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+
+    private struct ScriptResult {
+        let status: Int32
+        let stdout: String
+        let stderr: String
+    }
+
+    private func runScript(
+        _ relativePath: String,
+        arguments: [String] = [],
+        stdin: String,
+        env extra: [String: String] = [:]
+    ) throws -> ScriptResult {
+        let scriptURL = Self.repoRoot.appendingPathComponent(relativePath)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = [scriptURL.path] + arguments
+        process.currentDirectoryURL = Self.repoRoot
+
+        var environment = ProcessInfo.processInfo.environment
+        for (key, value) in extra {
+            environment[key] = value
+        }
+        process.environment = environment
+
+        let stdinPipe = Pipe()
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardInput = stdinPipe
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+
+        try process.run()
+        if let data = stdin.data(using: .utf8) {
+            stdinPipe.fileHandleForWriting.write(data)
+        }
+        try stdinPipe.fileHandleForWriting.close()
+
+        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+
+        return ScriptResult(
+            status: process.terminationStatus,
+            stdout: String(decoding: outData, as: UTF8.self),
+            stderr: String(decoding: errData, as: UTF8.self)
+        )
+    }
+
+    private func stripANSI(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{001B}\\[[0-9;]*m", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .newlines)
+    }
+
+    private func flattenCodexTree(_ node: Any) -> String {
+        if let string = node as? String {
+            return string
+        }
+        guard let dict = node as? [String: Any],
+              let children = dict["children"] as? [Any] else {
+            return ""
+        }
+        return children.map(flattenCodexTree).joined()
+    }
+
+    private func findCodexTextColor(_ node: Any, matching target: String) -> String? {
+        guard let dict = node as? [String: Any] else { return nil }
+        if let children = dict["children"] as? [Any] {
+            if children.count == 1, let text = children[0] as? String, text == target {
+                return (dict["props"] as? [String: Any])?["color"] as? String
+            }
+            for child in children {
+                if let found = findCodexTextColor(child, matching: target) {
+                    return found
+                }
+            }
+        }
+        return nil
+    }
+
+    private func parseCodexFooterTree(from stdout: String) throws -> [String: Any] {
+        let line = try #require(stdout.split(separator: "\n").first.map(String.init))
+        let response = try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        let result = try #require(response["result"] as? [String: Any])
+        let contents = try #require(result["contents"] as? [[String: Any]])
+        let text = try #require(contents.first?["text"] as? String)
+        return try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+    }
+
+    @Test("Claude statusline renders remaining 5h and 7d quota with severity colors and omits when absent")
+    func claudeQuotaDisplay() throws {
+        let future = Int(Date().timeIntervalSince1970) + 3600
+
+        let bothPayload = """
+        {
+          "model": {"display_name": "Claude Opus 5.6"},
+          "context_window": {"used_percentage": 22},
+          "cost": {"total_cost_usd": 1.25},
+          "rate_limits": {
+            "five_hour": {"used_percentage": 18.4, "resets_at": \(future)},
+            "seven_day": {"used_percentage": 9.2, "resets_at": \(future + 86400)}
+          }
+        }
+        """
+        let both = try runScript(".claude/statusline.sh", stdin: bothPayload)
+        #expect(both.status == 0)
+        #expect(stripANSI(both.stdout).hasSuffix("│ 5h 82% · 7d 91%"))
+        #expect(both.stdout.contains("\u{001B}[38;5;108m5h 82%\u{001B}[0m"))
+        #expect(both.stdout.contains("\u{001B}[38;5;108m7d 91%\u{001B}[0m"))
+
+        let lowPayload = """
+        {
+          "model": {"display_name": "Claude Opus 5.6"},
+          "context_window": {"used_percentage": 22},
+          "rate_limits": {
+            "five_hour": {"used_percentage": 85, "resets_at": \(future)},
+            "seven_day": {"used_percentage": 60, "resets_at": \(future + 86400)}
+          }
+        }
+        """
+        let low = try runScript(".claude/statusline.sh", stdin: lowPayload)
+        #expect(low.status == 0)
+        #expect(stripANSI(low.stdout).hasSuffix("│ 5h 15% · 7d 40%"))
+        #expect(low.stdout.contains("\u{001B}[38;5;174m5h 15%\u{001B}[0m"))
+        #expect(low.stdout.contains("\u{001B}[38;5;179m7d 40%\u{001B}[0m"))
+
+        let weeklyOnlyPayload = """
+        {
+          "model": {"display_name": "Claude Opus 5.6"},
+          "context_window": {"used_percentage": 10},
+          "rate_limits": {
+            "five_hour": {"used_percentage": 80, "resets_at": 1000000000},
+            "seven_day": {"used_percentage": 25, "resets_at": \(future + 86400)}
+          }
+        }
+        """
+        let weeklyOnly = try runScript(".claude/statusline.sh", stdin: weeklyOnlyPayload)
+        #expect(weeklyOnly.status == 0)
+        #expect(stripANSI(weeklyOnly.stdout).hasSuffix("│ 7d 75%"))
+        #expect(!stripANSI(weeklyOnly.stdout).contains("5h"))
+
+        let noQuotaPayload = """
+        {
+          "model": {"display_name": "Claude Opus 5.6"},
+          "context_window": {"used_percentage": 10},
+          "cost": {"total_cost_usd": 0.5}
+        }
+        """
+        let noQuota = try runScript(".claude/statusline.sh", stdin: noQuotaPayload)
+        #expect(noQuota.status == 0)
+        #expect(stripANSI(noQuota.stdout).hasSuffix("0 tok ($0.50)"))
+        #expect(!stripANSI(noQuota.stdout).contains("5h"))
+        #expect(!stripANSI(noQuota.stdout).contains("7d"))
+    }
+
+    @Test("Antigravity statusline renders remaining 5h and 7d quota for active model family and omits when absent")
+    func agyQuotaDisplay() throws {
+        let sharedQuota = """
+        "quota": {
+          "gemini-5h": {"remaining_fraction": 0.824, "reset_in_seconds": 10000},
+          "gemini-weekly": {"remaining_fraction": 0.912, "reset_in_seconds": 400000},
+          "3p-5h": {"remaining_fraction": 0.15, "reset_in_seconds": 5000},
+          "3p-weekly": {"remaining_fraction": 0.45, "reset_in_seconds": 300000}
+        }
+        """
+
+        let geminiPayload = """
+        {
+          "model": {"id": "gemini-4-neon", "display_name": "Gemini 4 Neon (High)"},
+          "context_window": {"used_percentage": 12},
+          \(sharedQuota)
+        }
+        """
+        let gemini = try runScript(".agents/statusline.sh", stdin: geminiPayload)
+        #expect(gemini.status == 0)
+        #expect(stripANSI(gemini.stdout).hasSuffix("│ 5h 82% · 7d 91%"))
+        #expect(gemini.stdout.contains("\u{001B}[38;5;108m5h 82%\u{001B}[0m"))
+        #expect(gemini.stdout.contains("\u{001B}[38;5;108m7d 91%\u{001B}[0m"))
+
+        let thirdPartyModelPayload = """
+        {
+          "model": {"id": "claude-opus-5-6", "display_name": "Claude Opus 5.6"},
+          "context_window": {"used_percentage": 12},
+          \(sharedQuota)
+        }
+        """
+        let thirdParty = try runScript(".agents/statusline.sh", stdin: thirdPartyModelPayload)
+        #expect(thirdParty.status == 0)
+        #expect(stripANSI(thirdParty.stdout).hasSuffix("│ 5h 15% · 7d 45%"))
+        #expect(thirdParty.stdout.contains("\u{001B}[38;5;174m5h 15%\u{001B}[0m"))
+        #expect(thirdParty.stdout.contains("\u{001B}[38;5;179m7d 45%\u{001B}[0m"))
+
+        let weeklyOnlyPayload = """
+        {
+          "model": {"id": "gemini-4-hydrogen", "display_name": "Gemini 4 Hydrogen"},
+          "context_window": {"used_percentage": 12},
+          "quota": {
+            "gemini-5h": {"remaining_fraction": 0.5, "disabled": true},
+            "gemini-weekly": {"remaining_fraction": 0.73}
+          }
+        }
+        """
+        let weeklyOnly = try runScript(".agents/statusline.sh", stdin: weeklyOnlyPayload)
+        #expect(weeklyOnly.status == 0)
+        #expect(stripANSI(weeklyOnly.stdout).hasSuffix("│ 7d 73%"))
+        #expect(!stripANSI(weeklyOnly.stdout).contains("5h"))
+
+        let noQuotaPayload = """
+        {
+          "model": {"id": "gemini-4-neon", "display_name": "Gemini 4 Neon"},
+          "context_window": {"used_percentage": 12}
+        }
+        """
+        let noQuota = try runScript(".agents/statusline.sh", stdin: noQuotaPayload)
+        #expect(noQuota.status == 0)
+        #expect(stripANSI(noQuota.stdout).hasSuffix("0 tok"))
+        #expect(!stripANSI(noQuota.stdout).contains("5h"))
+        #expect(!stripANSI(noQuota.stdout).contains("7d"))
+    }
+
+    @Test("Codex statusline renders remaining 5h and 7d quota from rollout and live MCP state, skipping expired or absent limits")
+    func codexQuotaDisplay() throws {
+        let future = Int(Date().timeIntervalSince1970) + 3600
+        let codexHome = URL(fileURLWithPath: try scratchDirectory())
+        let sessionsDir = codexHome.appendingPathComponent("sessions/2026/12/23")
+        try FileManager.default.createDirectory(at: sessionsDir, withIntermediateDirectories: true)
+
+        let threadID = "thread-quota-test-1"
+        let rolloutURL = sessionsDir.appendingPathComponent("rollout-2026-12-23T12-00-00-\(threadID).jsonl")
+        let rolloutLines = [
+            #"{"timestamp":"2026-12-23T04:00:00Z","type":"token_usage_record","payload":{"usage":{"input_tokens":5000,"cached_input_tokens":4000,"output_tokens":500}}}"#,
+            """
+            {"timestamp":"2026-12-23T04:00:01Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":18.0,"window_minutes":300,"resets_at":\(future)},"secondary":{"used_percent":62.0,"window_minutes":10080,"resets_at":\(future + 86400)}}}}
+            """.trimmingCharacters(in: .whitespacesAndNewlines),
+        ].joined(separator: "\n") + "\n"
+        try Data(rolloutLines.utf8).write(to: rolloutURL)
+
+        let rolloutRequest = """
+        {"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"ui://agentmux-footer/footer","_meta":{"com.openai/codex-statusline-state":{"thread":{"id":"\(threadID)","model":{"display_name":"GPT-6.2 Sol","reasoning_level":"high"},"usage":{"context":{"used_percentage":25},"total":{"total_input_tokens":5000,"cache_read_input_tokens":4000,"output_tokens":500}}}}}}}
+        """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+
+        let fromRollout = try runScript(
+            ".codex/statusline.sh",
+            arguments: ["--mcp"],
+            stdin: rolloutRequest,
+            env: ["CODEX_HOME": codexHome.path]
+        )
+        #expect(fromRollout.status == 0)
+        let rolloutTree = try parseCodexFooterTree(from: fromRollout.stdout)
+        let rolloutRendered = flattenCodexTree(rolloutTree)
+        #expect(rolloutRendered.hasSuffix("│ 5h 82% · 7d 38%"))
+        #expect(findCodexTextColor(rolloutTree, matching: "5h 82%") == "#87af87")
+        #expect(findCodexTextColor(rolloutTree, matching: "7d 38%") == "#d7af5f")
+
+        // Live MCP state rate_limits overrides rollout data and applies red color at <= 20%.
+        let liveRequest = """
+        {"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"ui://agentmux-footer/footer","_meta":{"com.openai/codex-statusline-state":{"rate_limits":{"five_hour":{"used_percent":88,"window_duration_mins":300,"resets_at":\(future)},"secondary":{"used_percent":10,"window_duration_mins":10080,"resets_at":\(future + 86400)}},"thread":{"id":"\(threadID)","model":{"display_name":"GPT-6.2 Sol"},"usage":{"context":{"used_percentage":25}}}}}}}
+        """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+
+        let fromLive = try runScript(
+            ".codex/statusline.sh",
+            arguments: ["--mcp"],
+            stdin: liveRequest,
+            env: ["CODEX_HOME": codexHome.path]
+        )
+        #expect(fromLive.status == 0)
+        let liveTree = try parseCodexFooterTree(from: fromLive.stdout)
+        #expect(flattenCodexTree(liveTree).hasSuffix("│ 5h 12% · 7d 90%"))
+        #expect(findCodexTextColor(liveTree, matching: "5h 12%") == "#d78787")
+        #expect(findCodexTextColor(liveTree, matching: "7d 90%") == "#87af87")
+
+        // Expired rollout primary window is ignored; weekly-only primary is labeled 7d.
+        let expiredThreadID = "thread-quota-expired-2"
+        let expiredRolloutURL = sessionsDir.appendingPathComponent("rollout-2026-12-23T12-01-00-\(expiredThreadID).jsonl")
+        let expiredLines = """
+        {"timestamp":"2026-12-23T04:01:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":90.0,"window_minutes":300,"resets_at":1000000000},"secondary":{"used_percent":30.0,"window_minutes":10080,"resets_at":\(future + 86400)}}}}
+        """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+        try Data(expiredLines.utf8).write(to: expiredRolloutURL)
+
+        let expiredRequest = """
+        {"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"ui://agentmux-footer/footer","_meta":{"com.openai/codex-statusline-state":{"thread":{"id":"\(expiredThreadID)","model":{"display_name":"GPT-6.2 Sol"},"usage":{"context":{"used_percentage":25}}}}}}}
+        """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+        let fromExpired = try runScript(
+            ".codex/statusline.sh",
+            arguments: ["--mcp"],
+            stdin: expiredRequest,
+            env: ["CODEX_HOME": codexHome.path]
+        )
+        #expect(fromExpired.status == 0)
+        let expiredRendered = flattenCodexTree(try parseCodexFooterTree(from: fromExpired.stdout))
+        #expect(expiredRendered.hasSuffix("│ 7d 70%"))
+        #expect(!expiredRendered.contains("5h"))
+
+        // Weekly-only primary window (10080 minutes) is labeled 7d.
+        let weeklyPrimaryRequest = """
+        {"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"ui://agentmux-footer/footer","_meta":{"com.openai/codex-statusline-state":{"rate_limits":{"primary":{"used_percent":20,"window_minutes":10080,"resets_at":\(future + 86400)}},"thread":{"id":"thread-no-rollout","model":{"display_name":"GPT-6.2 Sol"},"usage":{"context":{"used_percentage":25}}}}}}}
+        """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+        let weeklyPrimary = try runScript(
+            ".codex/statusline.sh",
+            arguments: ["--mcp"],
+            stdin: weeklyPrimaryRequest,
+            env: ["CODEX_HOME": codexHome.path]
+        )
+        #expect(weeklyPrimary.status == 0)
+        let weeklyPrimaryRendered = flattenCodexTree(try parseCodexFooterTree(from: weeklyPrimary.stdout))
+        #expect(weeklyPrimaryRendered.hasSuffix("│ 7d 80%"))
+        #expect(!weeklyPrimaryRendered.contains("5h"))
+
+        // Absent rate_limits (third-party gateway / API key) omits quota segment cleanly.
+        let noQuotaRequest = """
+        {"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"ui://agentmux-footer/footer","_meta":{"com.openai/codex-statusline-state":{"thread":{"id":"thread-no-rollout","model":{"display_name":"GPT-6.2 Sol"},"usage":{"context":{"used_percentage":25}}}}}}}
+        """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+        let noQuota = try runScript(
+            ".codex/statusline.sh",
+            arguments: ["--mcp"],
+            stdin: noQuotaRequest,
+            env: ["CODEX_HOME": codexHome.path]
+        )
+        #expect(noQuota.status == 0)
+        let noQuotaRendered = flattenCodexTree(try parseCodexFooterTree(from: noQuota.stdout))
+        #expect(noQuotaRendered.hasSuffix("cache ?"))
+        #expect(!noQuotaRendered.contains("5h"))
+        #expect(!noQuotaRendered.contains("7d"))
+    }
+}
