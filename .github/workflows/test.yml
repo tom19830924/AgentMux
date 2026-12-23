@@ -3,6 +3,7 @@ name: Tests
 # Run on every pull request so regressions are caught before merging to main.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: tests-${{ github.ref }}
