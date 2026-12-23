@@ -318,7 +318,7 @@ struct TerminalUITests {
         _ = try session.waitUntilExit()
     }
 
-    @Test("Official gateway names are reserved", arguments: ["openai", "anthropic"])
+    @Test("Official gateway names are reserved", arguments: Agent.allCases.map(\.officialId))
     func reservedOfficialGatewayName(name: String) throws {
         let session = try menuSession()
         session.send("\r")

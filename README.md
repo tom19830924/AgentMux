@@ -1,16 +1,15 @@
 # AgentMux
 
 AgentMux（`am`）讓你在同一個專案裡設定多個 API 閘道（Gateway），
-每次啟動 Claude Code 或 Codex CLI 時再選這次要用哪一個。
+每次啟動 Claude Code、Codex CLI 或 Antigravity CLI 時再選這次要用哪一個。
 
 ```sh
-claude      # 直接啟動 Claude Code，使用原有設定
-am claude   # 先選閘道，再進入 Claude Code
-am codex    # 先選閘道，再進入 Codex CLI
+<claude|codex|agy>      # 直接啟動，使用原有設定
+am <claude|codex|agy>   # 先選閘道，再進入對應 CLI
 ```
 
 `am` 用 Swift 開發，支援 macOS 13（Ventura）以上版本，沒有第三方套件依賴。
-要使用哪個 Agent，就先裝好對應的 CLI，確認在終端機能直接執行 `claude` 或 `codex`。
+要使用哪個 Agent，就先裝好對應的 CLI，確認在終端機能直接執行 `claude`、`codex` 或 `agy`。
 
 ## 安裝正式版（Homebrew）
 
@@ -33,16 +32,17 @@ brew upgrade tom19830924/tap/am
 1. 選擇 `Add a new gateway` 並輸入閘道名稱。
 2. 輸入服務商提供的 Base URL。
 3. 選擇要用的 API 金鑰。新增閘道時預選 `Enter a new key`，按 Enter 後輸入金鑰名稱及內容。也可以沿用已有金鑰，或選 `No key needed`。
-4. 選擇 Claude Code 或 Codex CLI。
+4. 選擇 Claude Code、Codex CLI 或 Antigravity CLI。
 
 如果閘道已經存在，執行 `am add` 選擇它，再選擇尚未加入的 Agent 即可。原有的 Base URL 和金鑰會自動沿用。
 
-如果要使用 CLI 自己的官方帳號，在第一步選擇 `Use official login`，接著直接選擇 Agent 即可。已設定的官方登入會從新增選單隱藏，兩個官方登入都設定完成後，就不會再顯示 `Use official login`。
+如果要使用 CLI 自己的官方帳號，在第一步選擇 `Use official login`，接著直接選擇 Agent 即可。已設定的官方登入會從新增選單隱藏，所有官方登入都設定完成後，就不會再顯示 `Use official login`。
 
 Base URL 請照服務商文件填寫。CLI 會自行接上請求路徑，第三方閘道必須支援對應的 API。
 
-- Claude Code 使用 `/v1/messages`。
-- Codex 使用 `/v1/responses`，設定時會自動選用這個 API。
+- Claude Code 使用 Anthropic Messages API（`/v1/messages`）。
+- Codex CLI 使用 OpenAI Responses API（`/v1/responses`）。
+- Antigravity CLI 使用 Gemini API（`/v1beta/models`）。
 
 設定完成後，先用 `am ls` 檢查閘道和金鑰狀態。假設剛才選的是 Codex，可以這樣預覽啟動參數。
 
@@ -62,9 +62,9 @@ am delete                 # 刪除閘道或個別 Agent 設定，保留 API 金�
 am key set                # 從選單選擇要更新的金鑰
 am key set my-gateway_key # 直接指定要更新的金鑰名稱
 am ls                     # 列出這個專案的閘道、支援的 Agent 和金鑰狀態
-am claude                 # 從選單選擇閘道
+am <claude|codex|agy>     # 從選單選擇閘道並啟動對應 Agent
 am -g my-gateway claude   # 指定閘道 ID，跳過選單
-am --dry-run claude       # 預覽 Claude Code 的啟動設定
+am --dry-run claude       # 預覽啟動設定
 am extension              # 設定 VS Code 的 Claude Code 擴充套件
 am --help                 # 查看完整用法
 ```
@@ -84,10 +84,10 @@ am --help                 # 查看完整用法
 在互動選單和遮蔽金鑰輸入時，可按 Esc、Ctrl+C 或 Ctrl+D 取消操作。
 
 **`am` 的選項放在 Agent 名稱前面**，後面的參數會交給該 Agent。
-例如要接回先前的對話，兩個 CLI 各自沿用原本的寫法。
+例如要接回先前的對話，各 CLI 各自沿用原本的寫法。
 
 ```sh
-am claude --resume <id>
+am <claude|agy> --resume <id>
 am codex resume <id>
 ```
 
@@ -103,7 +103,7 @@ am codex resume <id>
 └── state.json      # 各 Agent 上次選擇的閘道，啟動時自動記錄
 ```
 
-同一個閘道可以同時支援 Claude Code 和 Codex，兩者會共用閘道的 Base URL 和金鑰。
+同一個閘道可以同時支援 Claude Code、Codex CLI 和 Antigravity CLI，它們會共用閘道的 Base URL 和金鑰。
 
 ### `am` 怎麼知道要連到哪裡？
 
@@ -142,11 +142,12 @@ am codex resume <id>
 ```json
 [
   { "id": "anthropic", "agents": ["claude"] },
-  { "id": "openai", "agents": ["codex"] }
+  { "id": "openai", "agents": ["codex"] },
+  { "id": "google", "agents": ["agy"] }
 ]
 ```
 
-`anthropic` 和 `openai` 是官方登入專用的名稱，各自只支援自家的 Agent。
+`anthropic`、`openai` 和 `google` 是官方登入專用的名稱，各自只支援自家的 Agent。
 第三方閘道如需直接設定進階參數，可在 `agentConfigs` 中提供個別 Agent 的 `settings`、`args` 或 `env`。
 
 </details>
@@ -166,23 +167,26 @@ am codex resume <id>
 
 ## 啟動時怎麼套用設定
 
-執行 `am claude` 或 `am codex` 時，選單只會列出支援該 Agent 的閘道，並預選上次使用的那一個。
+執行 `am claude`、`am codex` 或 `am agy` 時，選單只會列出支援該 Agent 的閘道，並預選上次使用的那一個。
 選好後，`am` 會把這次要用的設定交給 CLI。
 
 | Agent | 閘道設定 | API 金鑰 |
 | --- | --- | --- |
 | Claude Code | 用 `--settings` 傳入 JSON，優先於 `.claude/settings.json` | 需要金鑰時透過 `apiKeyHelper` 讀取 |
 | Codex CLI | 用 `-c` 指定 provider，優先於 `~/.codex/config.toml` | 透過 `env_key` 指定的環境變數讀取 |
+| Antigravity CLI | 透過 `AGY_LLM_GATEWAY_URL` 指定閘道，搭配 `--settings` 與 `--no-server` 隔離當次啟動 | 透過 `AGY_LLM_GATEWAY_API_KEY` 環境變數讀取 |
 
 使用 `am claude` 切回官方登入時，會在當次啟動停用原有的金鑰讀取指令。
 切到免金鑰的第三方閘道時，會停用先前由 `am extension` 設定的金鑰指令，保留使用者自行設定的指令。
+
+使用 `am agy` 時會自動向閘道探勘可用模型（可用 `/model` 查看），並隔離背景共用 server，避免與直接執行 `agy` 互相干擾。
 
 如果以前替 Codex 閘道選過 `chat` 格式，請確認服務商支援 `/v1/responses`，
 再用 `am add` 選擇原有閘道並確認覆寫設定。
 
 命令列參數可透過 `ps` 查看。如果 `am` 偵測到解析出的金鑰出現在參數裡，就會停止啟動。
 `am ls` 只列出金鑰名稱和狀態，`--dry-run` 會遮蔽環境變數中的金鑰值。
-預覽的命令會保留實際啟動時的參數順序，必要時加上 Shell 引號以顯示參數界線。AgentMux 產生的 Claude 內嵌 JSON 會單獨格式化顯示。
+預覽的命令會保留實際啟動時的參數順序，必要時加上 Shell 引號以顯示參數界線。AgentMux 產生的 `--settings` 內嵌 JSON 會單獨格式化顯示。
 
 `am` 透過 `execvp` 把目前的程序交給 Agent，終端機、Ctrl+C 和結束狀態都由 Agent 接手。
 這些啟動參數只對當次執行生效。模型等其他設定仍由各 CLI 管理。

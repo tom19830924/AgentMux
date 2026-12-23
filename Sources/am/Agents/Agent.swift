@@ -12,6 +12,7 @@ func buildAgentConfig(for agent: Agent, login: GatewayLogin) -> AgentConfig {
     switch agent {
     case .claude: buildClaudeConfig(login)
     case .codex: buildCodexConfig(login)
+    case .agy: buildAgyConfig(login)
     }
 }
 
@@ -31,7 +32,7 @@ extension AgentMuxError {
         "The gateway would put a key on the command line",
         hint: "Command lines are visible in ps aux. For Claude, make the whole "
             + "ANTHROPIC_AUTH_TOKEN value ${secret:name}. For Codex, put the key "
-            + "in env and point env_key at it."
+            + "in env and point env_key at it. For Antigravity, put AGY_LLM_GATEWAY_API_KEY in env."
     )
 }
 
@@ -58,6 +59,7 @@ struct InjectionContext {
 enum Agent: String, CaseIterable {
     case claude
     case codex
+    case agy
 
     var id: String { rawValue }
 
@@ -65,6 +67,7 @@ enum Agent: String, CaseIterable {
         switch self {
         case .claude: "Claude Code"
         case .codex: "Codex CLI"
+        case .agy: "Antigravity CLI"
         }
     }
 
@@ -73,6 +76,7 @@ enum Agent: String, CaseIterable {
         switch self {
         case .claude: "anthropic"
         case .codex: "openai"
+        case .agy: "google"
         }
     }
 
@@ -85,6 +89,7 @@ enum Agent: String, CaseIterable {
         switch self {
         case .claude: "--settings + apiKeyHelper"
         case .codex: "-c overrides"
+        case .agy: "--settings + env"
         }
     }
 
@@ -98,6 +103,7 @@ enum Agent: String, CaseIterable {
         switch self {
         case .claude: try buildClaudeInjection(config, context)
         case .codex: try buildCodexInjection(config, context)
+        case .agy: try buildAgyInjection(config, context)
         }
     }
 

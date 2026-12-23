@@ -49,6 +49,7 @@ private func am(_ arguments: [String], in directory: String, env extra: [String:
     var environment = ProcessInfo.processInfo.environment
     environment["AGENTMUX_CLAUDE_COMMAND"] = fakeAgent
     environment["AGENTMUX_CODEX_COMMAND"] = fakeAgent
+    environment["AGENTMUX_AGY_COMMAND"] = fakeAgent
     // The real shell exports these; they must not decide the outcome.
     environment["ANTHROPIC_BASE_URL"] = "https://inherited.example"
     environment["NO_COLOR"] = "1"

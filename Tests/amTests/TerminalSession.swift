@@ -95,6 +95,7 @@ func runAm(
     // launch would exec whatever `claude` is installed on this machine.
     environment["AGENTMUX_CLAUDE_COMMAND"] = fakeAgentPath
     environment["AGENTMUX_CODEX_COMMAND"] = fakeAgentPath
+    environment["AGENTMUX_AGY_COMMAND"] = fakeAgentPath
     for (key, value) in extra { environment[key] = value }
     process.environment = environment
 
@@ -176,6 +177,7 @@ final class TerminalSession {
         var environment = ProcessInfo.processInfo.environment
         environment["AGENTMUX_CLAUDE_COMMAND"] = fakeAgentPath
         environment["AGENTMUX_CODEX_COMMAND"] = fakeAgentPath
+        environment["AGENTMUX_AGY_COMMAND"] = fakeAgentPath
         // NO_COLOR is deliberately left unset: these tests assert on what the
         // escape sequences do.
         environment["NO_COLOR"] = nil

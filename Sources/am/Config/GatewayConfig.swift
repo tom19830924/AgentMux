@@ -2,13 +2,13 @@ import Foundation
 
 /// Per-agent configuration inside a gateway.
 ///
-/// The fields differ by agent because the two CLIs take their configuration
+/// The fields differ by agent because the CLIs take their configuration
 /// through different channels (see Sources/am/Agents/):
-///   - `settings` is Claude Code only; it becomes the `env` block of the JSON
-///     handed to `claude --settings`.
+///   - `settings` becomes the JSON handed to `--settings` (wrapped in `env` for
+///     Claude Code, or top-level settings.json keys for Antigravity CLI).
 ///   - `args` are extra command line arguments, used by Codex for `-c` overrides.
 ///   - `env` are environment variables for the launched process. Secrets belong
-///     here rather than in `args`, which are visible in `ps aux`.
+///     here rather than in `args` or inline `settings`, which are visible in `ps aux`.
 struct AgentConfig: Codable, Equatable {
     var settings: [String: String]?
     var args: [String]?
