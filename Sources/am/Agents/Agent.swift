@@ -51,6 +51,9 @@ struct InjectionContext {
     let resolver: SecretResolver
     /// Optional project-level status line script for Antigravity CLI.
     var agyStatusLineFile: String? = nil
+    /// Optional project-level status line MCP provider for Codex CLI.
+    var codexStatusLineFile: String? = nil
+    var passthroughArguments: [String] = []
     /// Builds a shell command that prints the named secret, for an agent that
     /// can fetch its key on demand rather than being handed it up front.
     let secretHelperCommand: (String) throws -> String

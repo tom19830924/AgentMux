@@ -8,7 +8,8 @@ DerivedData/
 
 # Local state and keys: never leaves this machine
 .claude/settings.local.json
-.codex
+.codex/*
+!.codex/statusline.sh
 .agentmux
 .agents/*
 !.agents/statusline.sh

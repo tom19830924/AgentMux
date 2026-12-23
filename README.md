@@ -179,6 +179,9 @@ am codex resume <id>
 使用 `am agy` 時會自動向閘道探勘可用模型（可用 `/model` 查看），並隔離背景共用 server，避免與直接執行 `agy` 互相干擾。
 若專案根目錄存在 `.agents/statusline.sh`，`am agy` 會自動透過 `--settings` 載入為該次啟動的狀態列腳本；不存在時不影響既有狀態列設定。
 
+若專案根目錄存在 `.codex/statusline.sh`，`am codex` 會自動以 `--no-daemon` 隔離此次啟動，透過 `-c` 註冊並選用 `agentmux_footer` MCP 狀態列 provider。腳本須支援 `/bin/bash <script> --mcp` 啟動模式，並提供名為 `statusline` 的 MCP tool（需要支援自訂 MCP 狀態列的 Codex CLI 0.171.0 或更新版本）。從專案子目錄啟動也會使用根目錄的腳本。
+本專案提供的範例腳本需要 `jq`，會根據最後一次模型回應的經過時間估算快取狀態，並顯示 Cache miss 次數與冷重寫 Token 估算。
+
 如果以前替 Codex 閘道選過 `chat` 格式，請確認服務商支援 `/v1/responses`，
 再用 `am add` 選擇原有閘道並確認覆寫設定。
 
