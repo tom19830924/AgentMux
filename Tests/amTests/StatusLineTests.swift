@@ -20,7 +20,7 @@ struct StatusLineTests {
         let paths = try projectWithRetiredSetting(enabled: enabled)
         let gatewayFile = URL(fileURLWithPath: paths.configFile)
         let originalConfig = try Data(contentsOf: gatewayFile)
-        let local = URL(fileURLWithPath: paths.claudeSettingsFile)
+        let local = URL(fileURLWithPath: (paths.root as NSString).appendingPathComponent(".claude/settings.local.json"))
         let shared = local.deletingLastPathComponent().appendingPathComponent("settings.json")
         try FileManager.default.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories: true)
         let originalLocal = Data(#"{"statusLine":{"type":"command","command":"printf local"}}"#.utf8)

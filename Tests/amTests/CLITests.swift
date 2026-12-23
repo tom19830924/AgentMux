@@ -121,17 +121,18 @@ struct CLITests {
         #expect(report.helperKey == token)
     }
 
-    @Test("Switching the CLI to official login overrides the previous helper for one session")
+    @Test("Switching the CLI to official login overrides a local helper for one session")
     func switchesClaudeLogin() throws {
         let paths = ProjectPaths(root: try project())
         var config = try GatewayStore.load(paths.configFile)
         config.gateways.append(try officialGateway(.claude))
         try GatewayStore.save(config, to: paths.configFile)
 
-        // The editor may have left its helper in the project's local settings.
-        #expect(try extensionCommand(paths: paths, prompter: ScriptedPrompter(["my-gateway", "my-gateway_key"])) == 0)
-        let file = URL(fileURLWithPath: paths.claudeSettingsFile)
-        let original = try Data(contentsOf: file)
+        let file = URL(fileURLWithPath: (paths.root as NSString).appendingPathComponent(".claude/settings.local.json"))
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = Data(#"{"apiKeyHelper":"/opt/my-own-script.sh"}"#.utf8)
+        try original.write(to: file)
+
         let previous = try runAm(["-g", "my-gateway", "claude"], in: paths.root)
         #expect(previous.status == 0)
         let previousReport = try JSONDecoder().decode(Report.self, from: Data(previous.stdout.utf8))
@@ -147,9 +148,8 @@ struct CLITests {
         #expect(try Data(contentsOf: file) == original)
     }
 
-    @Test("A keyless Claude launch disables the previous AgentMux helper for one session",
-          arguments: [true, false])
-    func switchesClaudeKeyless(agentMuxHelper: Bool) throws {
+    @Test("A keyless Claude launch preserves user local settings without clearing apiKeyHelper")
+    func switchesClaudeKeyless() throws {
         let paths = ProjectPaths(root: try project())
         var config = try GatewayStore.load(paths.configFile)
         config.gateways.append(Gateway(id: "local", label: nil, agents: [
@@ -158,16 +158,15 @@ struct CLITests {
             ]),
         ]))
         try GatewayStore.save(config, to: paths.configFile)
-        let file = URL(fileURLWithPath: paths.claudeSettingsFile)
+        let file = URL(fileURLWithPath: (paths.root as NSString).appendingPathComponent(".claude/settings.local.json"))
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let helper = agentMuxHelper ? "am secret get my-gateway_key" : "/opt/my-own-script.sh"
-        let original = Data("{\"apiKeyHelper\":\"\(helper)\"}".utf8)
+        let original = Data(#"{"apiKeyHelper":"/opt/my-own-script.sh"}"#.utf8)
         try original.write(to: file)
 
         let run = try runAm(["-g", "local", "claude"], in: paths.root)
         #expect(run.status == 0)
         let report = try JSONDecoder().decode(Report.self, from: Data(run.stdout.utf8))
-        #expect(report.settings?.apiKeyHelper == (agentMuxHelper ? "" : nil))
+        #expect(report.settings?.apiKeyHelper == nil)
         #expect(report.settings?.env["ANTHROPIC_BASE_URL"] == "http://localhost:8080")
         #expect(report.helperKey == nil)
         #expect(try Data(contentsOf: file) == original)

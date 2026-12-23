@@ -24,7 +24,7 @@ struct DeleteCommandTests {
         LaunchState.remember(gateway: "remove", for: .claude, in: paths.stateFile)
         let state = URL(fileURLWithPath: paths.stateFile)
         let originalState = try Data(contentsOf: state)
-        let local = URL(fileURLWithPath: paths.claudeSettingsFile)
+        let local = URL(fileURLWithPath: (paths.root as NSString).appendingPathComponent(".claude/settings.local.json"))
         try FileManager.default.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories: true)
         let originalLocal = Data(#"{"apiKeyHelper":"am secret get shared"}"#.utf8)
         try originalLocal.write(to: local)
