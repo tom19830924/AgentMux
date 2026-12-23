@@ -4,9 +4,11 @@
 
 Create a development branch from the current `main` for each feature, bug fix,
 or refactoring task. Push the development branch and open a pull request against
-`main`. When the pull request is approved for merging, enable auto-merge to
-let GitHub merge it after the required GitHub Actions `test` check passes.
-Then synchronize your local `main` with the merged result.
+`main`. The Auto-merge owner PRs workflow merges ready pull requests opened
+by `tom19830924` from the same repository after a successful `Tests` run
+triggered by that account. It verifies the tested commit against the current
+PR head. Other pull requests require explicit approval before enabling
+auto-merge. Then synchronize your local `main` with the merged result.
 
 The repository's `Protect main` ruleset requires pull requests and protects
 `main` from direct pushes, force pushes, and deletion. If you already have local

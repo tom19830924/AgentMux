@@ -1,0 +1,49 @@
+name: Auto-merge owner PRs
+
+on:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'tom19830924' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge matching tested pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          OWNER: tom19830924
+        run: |
+          # Read PRs associated with the successful run, then verify current
+          # metadata because the PR may have changed while tests were running.
+          numbers=$(jq -r --arg repo "$GITHUB_REPOSITORY_ID" --arg sha "$TESTED_SHA" '
+            .workflow_run.pull_requests[]
+            | select((.head.repo.id | tostring) == $repo
+                and (.base.repo.id | tostring) == $repo
+                and .base.ref == "main" and .head.sha == $sha)
+            | .number
+          ' "$GITHUB_EVENT_PATH")
+
+          for number in $numbers; do
+            pr=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" \
+              --json author,baseRefName,headRefOid,isCrossRepository,isDraft,state)
+            if jq -e --arg owner "$OWNER" --arg sha "$TESTED_SHA" '
+              .author.login == $owner and .baseRefName == "main"
+              and .headRefOid == $sha and .state == "OPEN"
+              and (.isCrossRepository | not) and (.isDraft | not)
+            ' <<< "$pr" >/dev/null; then
+              gh pr merge "$number" --repo "$GITHUB_REPOSITORY" \
+                --auto --merge --match-head-commit "$TESTED_SHA"
+            fi
+          done
