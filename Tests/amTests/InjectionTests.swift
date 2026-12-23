@@ -159,6 +159,29 @@ struct AgyInjectionTests {
         #expect(injection.args == ["--continue"])
     }
 
+    @Test("An existing project status line script adds statusLine even when config.settings is empty")
+    func projectStatusLineScriptIsInjected() throws {
+        let root = try scratchDirectory()
+        let scriptPath = (root as NSString).appendingPathComponent(".agents/statusline.sh")
+        try FileManager.default.createDirectory(
+            atPath: (scriptPath as NSString).deletingLastPathComponent,
+            withIntermediateDirectories: true
+        )
+        try Data("#!/usr/bin/env bash\necho ok\n".utf8).write(to: URL(fileURLWithPath: scriptPath))
+
+        var injectionContext = context(resolver())
+        injectionContext.agyStatusLineFile = scriptPath
+        let injection = try buildAgyInjection(AgentConfig(args: ["--no-server"]), injectionContext)
+
+        #expect(injection.args.first == "--settings")
+        let payload = try #require(JSONSerialization.jsonObject(
+            with: Data(injection.args[1].utf8)) as? [String: Any])
+        let statusLine = try #require(payload["statusLine"] as? [String: Any])
+        #expect(statusLine["type"] as? String == "command")
+        #expect(statusLine["command"] as? String == shellQuote(scriptPath))
+        #expect(statusLine["enabled"] as? Bool == true)
+    }
+
     @Test("Secret markers in settings keys or values are refused before reading a secret",
           arguments: [
             ["modelProvider": "${secret:my-gateway_key}"],

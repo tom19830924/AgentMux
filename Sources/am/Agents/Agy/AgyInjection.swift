@@ -22,15 +22,28 @@ import Foundation
 func buildAgyInjection(_ config: AgentConfig, _ context: InjectionContext) throws -> Injection {
     let args = try config.commandLineArguments()
 
-    let inlineSettings: String?
-    if let settings = config.settings, !settings.isEmpty {
+    var payload: [String: Any] = [:]
+    if let settings = config.settings {
         for (key, raw) in settings {
             guard !SecretReference.containsMarker(in: key), !SecretReference.containsMarker(in: raw) else {
                 throw AgentMuxError.keyOnCommandLine
             }
+            payload[key] = raw
         }
+    }
+
+    if let statusLineFile = context.agyStatusLineFile, isRegularFile(atPath: statusLineFile) {
+        payload["statusLine"] = [
+            "type": "command",
+            "command": shellQuote(statusLineFile),
+            "enabled": true,
+        ]
+    }
+
+    let inlineSettings: String?
+    if !payload.isEmpty {
         let data = try JSONSerialization.data(
-            withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes]
+            withJSONObject: payload, options: [.sortedKeys, .withoutEscapingSlashes]
         )
         inlineSettings = String(decoding: data, as: UTF8.self)
     } else {
@@ -42,4 +55,9 @@ func buildAgyInjection(_ config: AgentConfig, _ context: InjectionContext) throw
         inlineSettings: inlineSettings,
         env: try context.resolver.resolve(config.env)
     )
+}
+
+private func isRegularFile(atPath path: String) -> Bool {
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
 }

@@ -8,6 +8,8 @@ struct ProjectPaths {
     let legacyYAMLFile: String
     let secretsFile: String
     let stateFile: String
+    /// Optional per-project status line script for Antigravity CLI.
+    let agyStatusLineFile: String
 
     static let directoryName = ".agentmux"
 
@@ -19,6 +21,8 @@ struct ProjectPaths {
         self.legacyYAMLFile = (directory as NSString).appendingPathComponent("gateways.yaml")
         self.secretsFile = (directory as NSString).appendingPathComponent("secrets.json")
         self.stateFile = (directory as NSString).appendingPathComponent("state.json")
+        self.agyStatusLineFile = (root as NSString)
+            .appendingPathComponent(".agents/statusline.sh")
     }
 
     /// Walks up from `startDirectory` looking for the nearest `.agentmux/gateways.json`.

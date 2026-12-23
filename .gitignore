@@ -10,6 +10,8 @@ DerivedData/
 .claude/settings.local.json
 .codex
 .agentmux
+.agents/*
+!.agents/statusline.sh
 .mcp.json
 
 # Editors

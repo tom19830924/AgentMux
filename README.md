@@ -177,6 +177,7 @@ am codex resume <id>
 使用 `am claude` 切回官方登入時，會在當次啟動停用原有的金鑰讀取指令。
 
 使用 `am agy` 時會自動向閘道探勘可用模型（可用 `/model` 查看），並隔離背景共用 server，避免與直接執行 `agy` 互相干擾。
+若專案根目錄存在 `.agents/statusline.sh`，`am agy` 會自動透過 `--settings` 載入為該次啟動的狀態列腳本；不存在時不影響既有狀態列設定。
 
 如果以前替 Codex 閘道選過 `chat` 格式，請確認服務商支援 `/v1/responses`，
 再用 `am add` 選擇原有閘道並確認覆寫設定。

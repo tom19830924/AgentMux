@@ -16,7 +16,10 @@ struct LaunchPlan {
         }
 
         let resolver = try SecretResolver(file: paths.secretsFile)
-        let context = InjectionContext(resolver: resolver) { name in
+        let context = InjectionContext(
+            resolver: resolver,
+            agyStatusLineFile: paths.agyStatusLineFile
+        ) { name in
             // Check here before the agent tries to fetch the key itself.
             guard resolver.has(name) else {
                 throw AgentMuxError(
