@@ -1,119 +1,76 @@
 # AgentMux
 
-AgentMux（`am`）讓你在同一個專案裡設定多個 API 閘道（Gateway），
-每次啟動 Claude Code、Codex CLI 或 Antigravity CLI 時再選這次要用哪一個。
+AgentMux（`am`）讓你在同一個專案裡管理多個 API 閘道（Gateway），每次啟動 Claude Code、Codex CLI 或 Antigravity CLI 時再選這次要連哪一個。
 
 ```sh
 <claude|codex|agy>      # 直接啟動，使用原有設定
 am <claude|codex|agy>   # 先選閘道，再進入對應 CLI
 ```
 
-`am` 用 Swift 開發，支援 macOS 13（Ventura）以上版本，沒有第三方套件依賴。
-要使用哪個 Agent，就先裝好對應的 CLI，確認在終端機能直接執行 `claude`、`codex` 或 `agy`。
+以 Swift 開發、零第三方依賴，支援 macOS 13（Ventura）以上版本。使用前請先確認終端機能直接執行 `claude`、`codex` 或 `agy`。
 
-## 安裝正式版（Homebrew）
+## 安裝（Homebrew）
 
 ```sh
 brew install tom19830924/tap/am
 am --version
+
+# 更新正式版
+brew update && brew upgrade tom19830924/tap/am
 ```
 
-更新正式版時，先取得最新的 tap 內容。
+## 快速開始
+
+在專案根目錄執行 `am init`，跟著互動選單設定第一個閘道（新增第三方閘道、填 Base URL、設定或沿用金鑰、選擇 Agent），或選擇 `Use official login` 加入各 CLI 官方帳號。之後可用 `am add` 新增閘道或替既有閘道補上其他 Agent。
 
 ```sh
-brew update
-brew upgrade tom19830924/tap/am
+am init                  # 初始化專案並設定第一個閘道
+am ls                    # 檢查閘道、支援的 Agent 與金鑰狀態
+am --dry-run codex       # 僅在本機預覽啟動參數，不送出請求
+am codex                 # 選擇閘道並啟動
 ```
 
-## 第一次使用
-
-在想使用 AgentMux 的專案根目錄執行 `am init`，跟著選單設定第一個閘道。之後可以用 `am add` 新增閘道或 Agent。
-
-1. 選擇 `Add a new gateway` 並輸入閘道名稱。
-2. 輸入服務商提供的 Base URL。
-3. 選擇要用的 API 金鑰。新增閘道時預選 `Enter a new key`，按 Enter 後輸入金鑰名稱及內容。也可以沿用已有金鑰，或選 `No key needed`。
-4. 選擇 Claude Code、Codex CLI 或 Antigravity CLI。
-
-如果閘道已經存在，執行 `am add` 選擇它，再選擇尚未加入的 Agent 即可。原有的 Base URL 和金鑰會自動沿用。
-
-如果要使用 CLI 自己的官方帳號，在第一步選擇 `Use official login`，接著直接選擇 Agent 即可。已設定的官方登入會從新增選單隱藏，所有官方登入都設定完成後，就不會再顯示 `Use official login`。
-
-Base URL 請照服務商文件填寫。CLI 會自行接上請求路徑，第三方閘道必須支援對應的 API。
-
-- Claude Code 使用 Anthropic Messages API（`/v1/messages`）。
-- Codex CLI 使用 OpenAI Responses API（`/v1/responses`）。
-- Antigravity CLI 使用 Gemini API（`/v1beta/models`）。
-
-設定完成後，先用 `am ls` 檢查閘道和金鑰狀態。假設剛才選的是 Codex，可以這樣預覽啟動參數。
-
-```sh
-am ls
-am --dry-run codex
-```
-
-`--dry-run` 只在本機預覽設定，不會啟動 Agent 或送出 API 請求。確認後執行 `am codex` 就能開始使用。
+第三方閘道 Base URL 請照服務商文件填寫，各 CLI 會自行接上對應路徑：
+- **Claude Code**：Anthropic Messages API（`/v1/messages`）
+- **Codex CLI**：OpenAI Responses API（`/v1/responses`）
+- **Antigravity CLI**：Gemini API（`/v1beta/models`）
 
 ## 常用指令
 
 ```sh
-am add                    # 新增閘道，或讓既有閘道支援另一個 Agent
-am edit                   # 修改既有第三方閘道的 Base URL 或金鑰設定
-am delete                 # 刪除閘道或個別 Agent 設定，保留 API 金鑰
-am key set                # 從選單選擇要更新的金鑰
-am key set my-gateway_key # 直接指定要更新的金鑰名稱
-am ls                     # 列出這個專案的閘道、支援的 Agent 和金鑰狀態
-am <claude|codex|agy>     # 從選單選擇閘道並啟動對應 Agent
-am -g my-gateway claude   # 指定閘道 ID，跳過選單
-am --dry-run claude       # 預覽啟動設定
-am --help                 # 查看完整用法
+am add                     # 新增閘道，或替既有閘道加入另一個 Agent
+am edit                    # 修改既有第三方閘道的 Base URL 或金鑰
+am delete                  # 刪除閘道或個別 Agent（保留 secrets.json 內金鑰）
+am key set [key-name]      # 遮蔽輸入並更新指定金鑰，所有引用閘道立即生效
+am ls                      # 列出閘道、支援的 Agent 與金鑰狀態
+am <claude|codex|agy>      # 從選單選擇閘道並啟動（預選上次使用的閘道）
+am -g <id> <agent>         # 指定閘道 ID，跳過選單
+am --dry-run <agent>       # 預覽實際啟動命令與格式化後的設定
+am --help                  # 查看完整用法
 ```
 
-執行 `am edit`，選擇第三方閘道後輸入新的 Base URL，直接按 Enter 可沿用現有網址。
-接著選擇原有金鑰、其他金鑰、新金鑰或免金鑰，確認後儲存。
-共用閘道設定的 Agent 都會套用修改，個別 Agent 的覆寫及進階設定則會保留。
-官方登入和沒有共用設定的進階閘道不會出現在選單。
-
-執行 `am delete`，先選擇閘道，再選擇要移除的 Agent。選擇 `All agents` 或最後一個 Agent 時，確認後會刪除整個閘道。
-`secrets.json` 中的金鑰會全部保留，下次執行 `am add` 時仍可沿用。
-
-執行 `am key set` 選擇金鑰後，會列出使用這把金鑰的閘道和 Agent，接著遮蔽輸入新的金鑰值，確認後儲存。
-已儲存但尚未使用的金鑰，以及閘道已引用但缺少金鑰值的項目，也可以選擇。
-這個指令只更新 `secrets.json` 中指定的金鑰，所有引用它的閘道下次啟動時都會使用新值。
-
-在互動選單和遮蔽金鑰輸入時，可按 Esc、Ctrl+C 或 Ctrl+D 取消操作。
-
-**`am` 的選項放在 Agent 名稱前面**，後面的參數會交給該 Agent。
-例如要接回先前的對話，各 CLI 各自沿用原本的寫法。
-
-```sh
-am <claude|agy> --resume <id>
-am codex resume <id>
-```
+- 互動選單與遮蔽輸入皆可按 `Esc`、`Ctrl+C` 或 `Ctrl+D` 取消。
+- **`am` 的選項放 Agent 名稱前面**，後面的參數會原樣轉交給該 CLI：
+  ```sh
+  am <claude|agy> --resume <id>
+  am codex resume <id>
+  ```
 
 ## 專案設定
 
-`am init` 會在目前的資料夾建立 `.agentmux/`。之後從子目錄執行 `am`，
-它會往上找到最近的 `.agentmux/gateways.json`，搜尋到 Git 專案根目錄或家目錄就會停下來。
+`am init` 會在目前目錄建立 `.agentmux/`。從子目錄執行時會往上尋找最近的 `.agentmux/gateways.json`（至 Git 根目錄或家目錄止）。新版僅支援 `version: 2`。
 
 ```text
 .agentmux/
-├── gateways.json   # 閘道、各 Agent 的設定和金鑰名稱
-├── secrets.json    # 實際的 API 金鑰，檔案權限為 0600
-└── state.json      # 各 Agent 上次選擇的閘道，啟動時自動記錄
+├── gateways.json   # 閘道、Agent 設定與金鑰名稱（可進版控）
+├── secrets.json    # 實際 API 金鑰，權限 0600（勿進版控）
+└── state.json      # 各 Agent 上次選擇的閘道（勿進版控）
 ```
 
-同一個閘道可以同時支援 Claude Code、Codex CLI 和 Antigravity CLI，它們會共用閘道的 Base URL 和金鑰。
-
-### `am` 怎麼知道要連到哪裡？
-
-`am init` 和 `am add` 會把你在選單裡填的閘道設定寫進 `.agentmux/gateways.json`。
-**跟著選單設定好就能用，不需要自己寫 JSON。**
-
-假設你替 Claude Code 和 Codex 新增了一個叫 `my-gateway` 的閘道。下次執行 `am claude` 選它，
-或直接執行 `am -g my-gateway claude`，`am` 就會從這個檔案找到對應的網址和金鑰名稱。
+若要將 `gateways.json` 放進版控，請自行把 `.agentmux/secrets.json` 與 `.agentmux/state.json` 加入 `.gitignore`。
 
 <details>
-<summary>查看這個例子的 gateways.json 和欄位說明</summary>
+<summary>查看 gateways.json 格式與進階欄位</summary>
 
 ```json
 {
@@ -124,100 +81,43 @@ am codex resume <id>
       "baseURL": "https://api.example.com",
       "secretName": "my-gateway_key",
       "agents": ["claude", "codex"]
-    }
+    },
+    { "id": "anthropic", "agents": ["claude"] }
   ]
 }
 ```
 
-- `id` 是選單裡的閘道名稱，也是 `-g` 後面要填的值。
-- `baseURL` 是服務商提供的網址。
-- `secretName` 是 `.agentmux/secrets.json` 裡的金鑰名稱。
-- `agents` 列出這個閘道支援的 Agent。`am` 會自動產生對應的啟動參數。
-
-如果不同 Agent 需要各自的 URL 或金鑰，可使用 `agentOverrides`。每個覆寫項目有自己的 `baseURL` 與 `secretName`，省略 `secretName` 表示免金鑰。
-
-官方登入的閘道只需要 `id` 和 `agents`，格式如下。
-
-```json
-[
-  { "id": "anthropic", "agents": ["claude"] },
-  { "id": "openai", "agents": ["codex"] },
-  { "id": "google", "agents": ["agy"] }
-]
-```
-
-`anthropic`、`openai` 和 `google` 是官方登入專用的名稱，各自只支援自家的 Agent。
-第三方閘道如需直接設定進階參數，可在 `agentConfigs` 中提供個別 Agent 的 `settings`、`args` 或 `env`。
+- 官方登入專用 ID 為 `anthropic`、`openai`、`google`，各自僅支援自家 Agent。
+- 需依 Agent 覆寫網址或金鑰可使用 `agentOverrides`（省略 `secretName` 表示免金鑰）；需自訂進階 `settings`、`args`、`env` 可使用 `agentConfigs`。
 
 </details>
 
-新版僅支援 `gateways.json` 的 `version: 2` 格式。遇到舊版本時，`am` 會顯示版本錯誤，原本檔案仍會保留。
-
-### 哪些檔案可以放進版控？
-
-可以把只含金鑰名稱的 `gateways.json` 複製到其他專案或放進版控。
-`am` 不會自動修改 `.gitignore`。如果要共用閘道設定，請自行把以下本機檔案加入 `.gitignore`。
-
-```gitignore
-.agentmux/secrets.json
-.agentmux/state.json
-```
-
-## 啟動時怎麼套用設定
-
-執行 `am claude`、`am codex` 或 `am agy` 時，選單只會列出支援該 Agent 的閘道，並預選上次使用的那一個。
-選好後，`am` 會把這次要用的設定交給 CLI。
+## 啟動機制與狀態列
 
 | Agent | 閘道設定 | API 金鑰 |
 | --- | --- | --- |
-| Claude Code | 用 `--settings` 傳入 JSON，優先於 `.claude/settings.json` | 需要金鑰時透過 `apiKeyHelper` 讀取 |
-| Codex CLI | 用 `-c` 指定 provider，優先於 `~/.codex/config.toml` | 透過 `env_key` 指定的環境變數讀取 |
-| Antigravity CLI | 透過 `AGY_LLM_GATEWAY_URL` 指定閘道，搭配 `--settings` 與 `--no-server` 隔離當次啟動 | 透過 `AGY_LLM_GATEWAY_API_KEY` 環境變數讀取 |
+| Claude Code | `--settings` 傳入 JSON（優先於 `.claude/settings.json`） | 需要時透過 `apiKeyHelper` 讀取 |
+| Codex CLI | `-c` 指定 provider（優先於 `~/.codex/config.toml`） | 透過 `env_key` 環境變數讀取 |
+| Antigravity CLI | `AGY_LLM_GATEWAY_URL` 搭配 `--settings` 與 `--no-server` 隔離 | `AGY_LLM_GATEWAY_API_KEY` 環境變數 |
 
-使用 `am claude` 切回官方登入時，會在當次啟動停用原有的金鑰讀取指令。
+- **個別 CLI 行為**：`am claude` 切回官方登入會停用金鑰讀取指令；`am agy` 會自動探勘可用模型（`/model`）並隔離背景 server；Codex CLI 可用 `/status` 的 **Model provider** 查看目前閘道（若曾選過舊 `chat` 格式請改用 `/v1/responses` 並以 `am add` 覆寫）。
+- **狀態列腳本**：
+  - 專案根目錄存在 `.agents/statusline.sh` 時，`am agy` 會自動透過 `--settings` 載入。
+  - 專案根目錄存在 `.codex/statusline.sh` 時，`am codex` 會以 `--no-daemon` 註冊並選用 `agentmux_footer` MCP provider（腳本須支援 `/bin/bash <script> --mcp` 並提供 `statusline` tool，需 Codex CLI 0.171.0+）。本專案範例腳本需 `jq`，顯示快取狀態、Cache miss 次數、冷重寫 Token 估算，以及官方帳號 5 小時／一週剩餘額度（如 `5h 82% · 7d 91%`）。
+- **安全性與程序交接**：若解析出的金鑰出現在命令列參數中會立即停止啟動；`--dry-run` 會遮蔽環境變數金鑰。`am` 透過 `execvp` 將程序交給 Agent，設定僅對當次執行生效。
 
-使用 `am agy` 時會自動向閘道探勘可用模型（可用 `/model` 查看），並隔離背景共用 server，避免與直接執行 `agy` 互相干擾。
-若專案根目錄存在 `.agents/statusline.sh`，`am agy` 會自動透過 `--settings` 載入為該次啟動的狀態列腳本；不存在時不影響既有狀態列設定。
+## 開發與授權
 
-若專案根目錄存在 `.codex/statusline.sh`，`am codex` 會自動以 `--no-daemon` 隔離此次啟動，透過 `-c` 註冊並選用 `agentmux_footer` MCP 狀態列 provider。腳本須支援 `/bin/bash <script> --mcp` 啟動模式，並提供名為 `statusline` 的 MCP tool（需要支援自訂 MCP 狀態列的 Codex CLI 0.171.0 或更新版本）。從專案子目錄啟動也會使用根目錄的腳本。
-本專案提供的範例腳本需要 `jq`，會根據最後一次模型回應的經過時間估算快取狀態，並顯示 Cache miss 次數與冷重寫 Token 估算。
+更多編譯、測試與發布流程請見 [CONTRIBUTING.md](CONTRIBUTING.md)。授權條款：[MIT](LICENSE)。
 
-如果以前替 Codex 閘道選過 `chat` 格式，請確認服務商支援 `/v1/responses`，
-再用 `am add` 選擇原有閘道並確認覆寫設定。
+<details>
+<summary>開發用：本機 Homebrew 安裝（tom/local，需要 Xcode 16+）</summary>
 
-命令列參數可透過 `ps` 查看。如果 `am` 偵測到解析出的金鑰出現在參數裡，就會停止啟動。
-`am ls` 只列出金鑰名稱和狀態，`--dry-run` 會遮蔽環境變數中的金鑰值。
-預覽的命令會保留實際啟動時的參數順序，必要時加上 Shell 引號以顯示參數界線。AgentMux 產生的 `--settings` 內嵌 JSON 會單獨格式化顯示。
-
-`am` 透過 `execvp` 把目前的程序交給 Agent，終端機、Ctrl+C 和結束狀態都由 Agent 接手。
-這些啟動參數只對當次執行生效。模型等其他設定仍由各 CLI 管理。
-
-## 查看 Codex 目前使用的閘道
-
-**Codex CLI** 可以輸入 `/status`，在 **Model provider** 查看目前的閘道。
-`am add` 會用第三方閘道的名稱作為 provider ID。
-
-## 本機安裝（Homebrew）
-
-開發期間可以用本機的 `tom/local` tap，讓 Homebrew 直接編譯 AgentMux 工作目錄中已儲存的程式碼。
-包含尚未 commit 的修改和新加入的 Swift 原始碼，不需要 push。編譯環境需要 Xcode 16 以上版本。
-
-### 第一次設定
-
-1. 建立本機 tap。已經有 `tom/local` 的話，直接跳到下一步。
-
+1. 建立本機 tap（已有可略過）並新增 `Formula/am.rb`（將 `WORKTREE` 換成本機路徑）：
    ```sh
    brew tap-new tom/local --no-git
-   ```
-
-2. 在 tap 的 `Formula/` 目錄新增 `am.rb`。
-
-   ```sh
    nano "$(brew --repository tom/local)/Formula/am.rb"
    ```
-
-   把 `WORKTREE` 換成你本機的專案絕對路徑。若已有舊版 Formula，可直接用以下內容更新。
-
    ```ruby
    class Am < Formula
      WORKTREE = "/Users/tom/workspace/AgentMux".freeze
@@ -229,7 +129,6 @@ am codex resume <id>
      depends_on macos: :ventura
 
      def install
-       # HEAD supplies Homebrew metadata. Compile the saved working tree, including untracked sources.
        scratch = buildpath/"swift-build"
        system "swift", "build", "--disable-sandbox", "--package-path", WORKTREE,
               "--scratch-path", scratch, "-c", "release", "--product", "am"
@@ -237,45 +136,12 @@ am codex resume <id>
      end
    end
    ```
-
-3. 正式版和本機版都叫 `am`。如果已經裝了正式版，先移除它。
-
+2. 切換安裝、更新或移除：
    ```sh
-   brew uninstall tom19830924/tap/am
+   brew uninstall tom19830924/tap/am        # 若已裝正式版先移除
+   brew install --HEAD tom/local/am         # 安裝本機版（am --version 顯示 dev）
+   brew reinstall tom/local/am              # 改完程式碼或切分支後重新編譯工作目錄
+   brew uninstall tom/local/am              # 移除後可再裝回正式版
    ```
 
-4. 安裝本機版並確認版本。
-
-   ```sh
-   brew install --HEAD tom/local/am
-   am --version
-   ```
-
-   Swift 會從 `WORKTREE` 指定的目錄編譯 release 版本，建置產物放在 Homebrew 的暫存目錄。
-   本機版的 `am --version` 會顯示 `dev`。
-
-### 更新
-
-儲存程式碼或在該目錄切換分支後，在任意目錄執行一次：
-
-```sh
-brew reinstall tom/local/am
-```
-
-Homebrew 仍會用本機 `main` 的 commit 編號標示 `HEAD-…`。即使這個編號沒變，
-`reinstall` 也會重新編譯工作目錄目前的內容。只改了未提交的檔案時，`brew upgrade --fetch-HEAD` 無法偵測這些變更。
-
-### 移除或切回正式版
-
-```sh
-brew uninstall tom/local/am
-```
-
-要切回正式版，再執行 `brew install tom19830924/tap/am`。
-如果 `tom/local` 還有其他工具，保留這個 tap 即可。
-
-更多編譯、測試和發布流程請參考 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
-## 授權條款
-
-[MIT](LICENSE)
+</details>

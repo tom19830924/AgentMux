@@ -17,7 +17,7 @@ fi
 # to advance on every MCP resource read, including while Codex is idle.
 uri='ui://agentmux-footer/footer'
 codex_home=${CODEX_HOME:-$HOME/.codex}
-empty_stats='{"count":0,"last_ts":null,"last_hit":false,"cold":0,"misses":0}'
+empty_stats='{"count":0,"last_ts":null,"last_hit":false,"cold":0,"misses":0,"rate_limits":null}'
 cached_thread=''
 transcript=''
 signature=''
@@ -42,11 +42,11 @@ read_cache_stats() {
     [[ $current_signature != "$signature" ]] || return 0
 
     # Codex input_tokens already includes cached input. Each token_usage_record
-    # represents a model response, so the accompanying token_count event is
-    # skipped to avoid counting the same response twice.
+    # represents a model response, so token_count events only update rate_limits
+    # without counting the same response twice.
     if parsed=$(jq -Rn '
         reduce inputs as $line (
-            {count:0,last_ts:null,last_hit:false,cold:0,misses:0};
+            {count:0,last_ts:null,last_hit:false,cold:0,misses:0,rate_limits:null};
             (try ($line | fromjson) catch null) as $record
             | if $record.type == "token_usage_record" and ($record.payload.usage | type) == "object" then
                 $record.payload.usage as $u
@@ -59,6 +59,10 @@ read_cache_stats() {
                     | .cold = (($u.input_tokens // 0) + ($u.output_tokens // 0))
                     | .misses += (if .count > 1 and $read == 0 then 1 else 0 end)
                   else . end
+              elif (($record.type == "event_msg" and $record.payload.type == "token_count")
+                    or $record.type == "token_count")
+                   and ($record.payload.rate_limits | type) == "object" then
+                .rate_limits = $record.payload.rate_limits
               else . end
         )' "$transcript" 2>/dev/null) && [[ -n $parsed ]]; then
         stats=$parsed
@@ -94,6 +98,48 @@ while IFS= read -r request || [[ -n $request ]]; do
     elif . < 3600 then "\((. / 60) | floor)m\(. % 60)s"
     else "\((. / 3600) | floor)h\(((. % 3600) / 60) | floor)m" end;
 
+  def clamp_pct: if . < 0 then 0 elif . > 100 then 100 else . end;
+  def qbadge($label; $pct):
+    ($pct | clamp_pct) as $p
+    | "\($label) \($p)%" | tint(
+        if   $p <= 20 then "#d78787"
+        elif $p <= 50 then "#d7af5f"
+        else "#87af87" end);
+  def window_active($w):
+    ($w | type) == "object"
+    and (($w.used_percent // $w.used_percentage) | type) == "number"
+    and (($w.resets_at | type) != "number" or $w.resets_at > (now | floor));
+  def window_label($w; $default):
+    ($w.window_minutes // $w.window_duration_mins // null) as $mins
+    | if ($mins | type) != "number" then $default
+      elif $mins >= 7200 then "7d"
+      elif $mins >= 60 and ($mins % 60) == 0 then "\($mins / 60 | floor)h"
+      else $default end;
+  def quota($rl):
+    if ($rl | type) != "object" then empty
+    else
+      ($rl.five_hour // $rl.primary // null) as $first
+      | ($rl.seven_day // $rl.weekly // $rl.secondary // null) as $second
+      | [
+          (if window_active($first) then
+             qbadge(
+               (if $rl.five_hour != null then "5h" else window_label($first; "5h") end);
+               (100 - ($first.used_percent // $first.used_percentage)) | round
+             )
+           else empty end),
+          (if window_active($second) then
+             qbadge(
+               (if $rl.seven_day != null or $rl.weekly != null then "7d" else window_label($second; "7d") end);
+               (100 - ($second.used_percent // $second.used_percentage)) | round
+             )
+           else empty end)
+        ]
+      | if length == 0 then empty
+        elif length == 1 then .[0]
+        else {type: "text", children: [.[0], (" · " | dim), .[1]]}
+        end
+    end;
+
   # Use elapsed time since the last model response as a cache-age estimate.
   # The provider reports historical hits, not a guaranteed future expiration.
   def cache:
@@ -114,7 +160,9 @@ while IFS= read -r request || [[ -n $request ]]; do
 
   # Render only fields supplied for this thread. Cache reads do not count twice.
   def render:
-    .model.reasoning_level as $effort
+    (.rate_limits // .thread.rate_limits // $stats.rate_limits) as $rl
+    | .thread
+    | .model.reasoning_level as $effort
     | .usage.context.used_percentage as $ctx
     | .usage.total as $t
     | .usage.cost.total_cost_usd as $usd
@@ -136,7 +184,8 @@ while IFS= read -r request || [[ -n $request ]]; do
               (if $usd != null then " ($\($usd | money))" | dim else empty end)
             ]}
         elif $usd != null then "$\($usd | money)" | dim
-        else empty end)
+        else empty end),
+        quota($rl)
       ]
     | {type: "text", props: {preserveWhitespace: true},
        children: [first, (.[1:][] | (" │ " | dim), .)]};
@@ -150,7 +199,7 @@ while IFS= read -r request || [[ -n $request ]]; do
     elif .method == "tools/list" then
       {result: {tools: [{
         name: "statusline", title: "AgentMux footer",
-        description: "Display thread, model, context, cache age and token usage.",
+        description: "Display thread, model, context, cache age, token usage and remaining quota.",
         inputSchema: {type: "object", properties: {}},
         _meta: {"openai/ui": {entrypoints: [{type: "statusline", resourceUri: $uri}]}}
       }]}}
@@ -160,7 +209,7 @@ while IFS= read -r request || [[ -n $request ]]; do
       {result: {resources: [{name: "footer", uri: $uri, mimeType: "application/json"}]}}
     elif .method == "resources/templates/list" then {result: {resourceTemplates: []}}
     elif .method == "resources/read" and .params.uri == $uri then
-      (.params._meta["com.openai/codex-statusline-state"].thread | render) as $tree
+      (.params._meta["com.openai/codex-statusline-state"] | render) as $tree
       | {result: {contents: [{uri: $uri, mimeType: "application/json", text: ($tree | tojson)}]}}
     elif .method == "resources/read" or .method == "tools/call" then
       fail(-32602; "Invalid parameters")
