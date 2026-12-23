@@ -201,4 +201,92 @@ struct AgySupportTests {
         #expect(run.stdout.contains("agy"))
         #expect(run.stdout.contains("Antigravity CLI"))
     }
+
+    private struct AgyStatusLineReport: Decodable {
+        struct Settings: Decodable {
+            struct StatusLine: Decodable, Equatable {
+                let type: String
+                let command: String
+                let enabled: Bool
+            }
+
+            let modelProvider: String?
+            let statusLine: StatusLine?
+        }
+
+        let argv: [String]
+        let settings: Settings?
+    }
+
+    @Test("Project .agents/statusline.sh is injected into agy --settings for official and third-party gateways, including from subdirectories",
+          arguments: ["google", "proxy-gw"])
+    func injectsProjectStatusLine(gatewayID: String) throws {
+        let baseRoot = try scratchDirectory()
+        let spacedRoot = (baseRoot as NSString).appendingPathComponent("my project")
+        let paths = ProjectPaths(root: spacedRoot)
+        try FileManager.default.createDirectory(atPath: paths.directory, withIntermediateDirectories: true)
+        try GatewayStore.save(
+            GatewayFile(gateways: [
+                officialGateway(.agy),
+                connectedGateway(id: "proxy-gw", baseURL: "https://api.example.com", secretName: "proxy_key", agents: [.agy, .claude, .codex]),
+            ]),
+            to: paths.configFile
+        )
+        try SecretStore.save(["proxy_key": "sk-fixture-secret"], to: paths.secretsFile)
+
+        // Without .agents/statusline.sh, no statusLine is injected.
+        let beforePreview = try runAm(["-g", gatewayID, "--dry-run", "agy"], in: paths.root)
+        #expect(beforePreview.status == 0)
+        #expect(!beforePreview.stdout.contains("statusLine"))
+
+        // Add .agents/statusline.sh and run from a nested subdirectory.
+        let scriptPath = (paths.root as NSString).appendingPathComponent(".agents/statusline.sh")
+        try FileManager.default.createDirectory(
+            atPath: (scriptPath as NSString).deletingLastPathComponent,
+            withIntermediateDirectories: true
+        )
+        try Data("#!/usr/bin/env bash\necho ok\n".utf8).write(to: URL(fileURLWithPath: scriptPath))
+        let canonical = try #require(realpath(scriptPath, nil))
+        defer { free(canonical) }
+        let resolvedScriptPath = String(cString: canonical)
+
+        let nested = (paths.root as NSString).appendingPathComponent("Sources/Sub")
+        try FileManager.default.createDirectory(atPath: nested, withIntermediateDirectories: true)
+
+        let afterPreview = try runAm(["-g", gatewayID, "--dry-run", "agy"], in: nested)
+        #expect(afterPreview.status == 0)
+        #expect(afterPreview.stdout.contains("\"statusLine\""))
+        #expect(afterPreview.stdout.contains(shellQuote(resolvedScriptPath)))
+
+        let launch = try runAm(["-g", gatewayID, "agy"], in: nested)
+        #expect(launch.status == 0)
+        let report = try JSONDecoder().decode(AgyStatusLineReport.self, from: Data(launch.stdout.utf8))
+        #expect(report.argv.first == "--settings")
+        #expect(report.settings?.modelProvider == "")
+        #expect(report.settings?.statusLine == .init(
+            type: "command",
+            command: shellQuote(resolvedScriptPath),
+            enabled: true
+        ))
+
+        // Claude and Codex are unaffected by .agents/statusline.sh.
+        if gatewayID == "proxy-gw" {
+            for other in ["claude", "codex"] {
+                let preview = try runAm(["-g", "proxy-gw", "--dry-run", other], in: nested)
+                #expect(preview.status == 0)
+                #expect(!preview.stdout.contains("statusLine"))
+            }
+        }
+    }
+
+    @Test("A directory at .agents/statusline.sh is ignored")
+    func ignoresDirectoryAtStatusLinePath() throws {
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [try officialGateway(.agy)]))
+        let dirPath = (paths.root as NSString).appendingPathComponent(".agents/statusline.sh")
+        try FileManager.default.createDirectory(atPath: dirPath, withIntermediateDirectories: true)
+
+        let preview = try runAm(["-g", "google", "--dry-run", "agy"], in: paths.root)
+        #expect(preview.status == 0)
+        #expect(!preview.stdout.contains("statusLine"))
+    }
 }

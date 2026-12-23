@@ -49,6 +49,8 @@ extension AgentConfig {
 
 struct InjectionContext {
     let resolver: SecretResolver
+    /// Optional project-level status line script for Antigravity CLI.
+    var agyStatusLineFile: String? = nil
     /// Builds a shell command that prints the named secret, for an agent that
     /// can fetch its key on demand rather than being handed it up front.
     let secretHelperCommand: (String) throws -> String
