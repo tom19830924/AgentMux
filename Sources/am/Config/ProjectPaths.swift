@@ -10,6 +10,8 @@ struct ProjectPaths {
     let stateFile: String
     /// Optional per-project status line script for Antigravity CLI.
     let agyStatusLineFile: String
+    /// Optional per-project status line MCP provider for Codex CLI.
+    let codexStatusLineFile: String
 
     static let directoryName = ".agentmux"
 
@@ -23,6 +25,8 @@ struct ProjectPaths {
         self.stateFile = (directory as NSString).appendingPathComponent("state.json")
         self.agyStatusLineFile = (root as NSString)
             .appendingPathComponent(".agents/statusline.sh")
+        self.codexStatusLineFile = (root as NSString)
+            .appendingPathComponent(".codex/statusline.sh")
     }
 
     /// Walks up from `startDirectory` looking for the nearest `.agentmux/gateways.json`.
