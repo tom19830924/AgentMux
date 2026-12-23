@@ -20,7 +20,6 @@ func helpText() -> String {
       am delete                             Remove an agent or delete a gateway, keeping stored keys
       am key set [<name>]                   Update a stored API key
       am ls                                 List this project's gateways
-      am extension                          Put a gateway where the VS Code extension reads it
       am [options] <agent> [its own args]   Pick a gateway and start that agent
       am -h, am --help                      Show this help
       am -v, am --version                   Show the version
@@ -83,8 +82,6 @@ func run(_ argv: [String]) throws -> Int32 {
         return try keySetCommand(name: argv.count == 3 ? argv[2] : nil)
     case "ls":
         return try listCommand()
-    case "extension":
-        return try extensionCommand()
     case "secret":
         let rest = Array(argv.dropFirst())
         guard rest.first == "get" else {
@@ -103,7 +100,7 @@ func run(_ argv: [String]) throws -> Int32 {
     guard first.hasPrefix("-") || Agent.isAgent(first) else {
         throw AgentMuxError(
             "Unknown command \"\(first)\"",
-            hint: "Commands are init, add, edit, delete, key set, ls, extension and secret, or the name of an agent"
+            hint: "Commands are init, add, edit, delete, key set, ls and secret, or the name of an agent"
                 + " (\(Agent.allCases.map(\.id).joined(separator: ", ")))"
         )
     }

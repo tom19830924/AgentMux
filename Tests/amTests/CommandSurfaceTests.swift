@@ -59,9 +59,18 @@ struct CommandSurfaceTests {
         let root = try scratchDirectory()
         let run = try runAm(["--help"], in: root)
         #expect(run.status == 0)
-        for command in ["am init", "am add", "am edit", "am delete", "am key set [<name>]", "am ls", "am extension"] {
+        for command in ["am init", "am add", "am edit", "am delete", "am key set [<name>]", "am ls"] {
             #expect(run.stdout.contains(command))
         }
+        #expect(!run.stdout.contains("am extension"))
+    }
+
+    @Test("am extension is removed and rejected as an unknown command")
+    func extensionCommandIsRemoved() throws {
+        let run = try runAm(["extension"], in: try scratchDirectory())
+        #expect(run.status == 1)
+        #expect(run.stderr.contains("Unknown command \"extension\""))
+        #expect(!run.stderr.contains("ls, extension"))
     }
 
     /// A mistyped command is told what it could have meant, and that list is
@@ -88,7 +97,7 @@ struct CommandSurfaceTests {
                 // Not commands: the agent placeholder and the flags.
                 return name.hasPrefix("-") || name.hasPrefix("[") ? nil : String(name)
             }
-        #expect(advertised.contains("extension"), Comment(rawValue: advertised.joined(separator: ",")))
+        #expect(advertised.contains("ls"), Comment(rawValue: advertised.joined(separator: ",")))
 
         for command in advertised {
             #expect(hint.contains(command), "the hint does not name \(command): \(hint)")

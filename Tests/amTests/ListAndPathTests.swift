@@ -55,7 +55,7 @@ struct ListStateTests {
 
 @Suite("Shared key catalog")
 struct SecretCatalogTests {
-    @Test("List, add and extension agree on key names, stored values and missing references")
+    @Test("List and add agree on key names, stored values and missing references")
     func consistentKeyChoices() throws {
         let common = try connectedGateway(id: "common", baseURL: "https://api.example.com", secretName: "shared",
                                           agents: [.claude, .codex])
@@ -89,10 +89,6 @@ struct SecretCatalogTests {
         #expect(throws: AgentMuxError.self) { try addCommand(paths: paths, prompter: addUI) }
         let addChoices = try #require(addUI.offered["Which key?"] as? [Choice<SecretMenuOption>])
 
-        let extensionUI = ScriptedPrompter(["common"])
-        #expect(throws: AgentMuxError.self) { try extensionCommand(paths: paths, prompter: extensionUI) }
-        let extensionChoices = try #require(extensionUI.offered["Which key?"] as? [Choice<String>])
-
         let names = ["arg_missing", "empty", "env_missing", "setting_missing", "shared", "unused"]
         let stored = ["empty", "shared", "unused"]
         #expect(addChoices.dropLast(2).map(\.value) == names.map(SecretMenuOption.reuse))
@@ -101,13 +97,8 @@ struct SecretCatalogTests {
         #expect(addChoices.suffix(2).map(\.label) == ["Enter a new key", "No key needed"])
         #expect(addUI.initialSelections["Which key?"] as? SecretMenuOption == .new)
 
-        #expect(extensionChoices.map(\.value) == names)
-        #expect(extensionChoices.map(\.label) == names)
-        #expect(extensionChoices.map(\.hint) == names.map { stored.contains($0) ? nil : "Referenced, but has no value yet" })
-        #expect(extensionUI.initialSelections["Which key?"] as? String == "shared")
         #expect(try Data(contentsOf: configFile) == originalConfig)
         #expect(try Data(contentsOf: secretsFile) == originalSecrets)
-        #expect(!FileManager.default.fileExists(atPath: paths.claudeSettingsFile))
     }
 }
 

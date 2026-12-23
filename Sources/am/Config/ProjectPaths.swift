@@ -8,9 +8,6 @@ struct ProjectPaths {
     let legacyYAMLFile: String
     let secretsFile: String
     let stateFile: String
-    /// Claude Code's personal, per-project settings. `am extension` writes two
-    /// keys into it for the editor. A keyless CLI launch checks for a stale helper.
-    let claudeSettingsFile: String
 
     static let directoryName = ".agentmux"
 
@@ -22,8 +19,6 @@ struct ProjectPaths {
         self.legacyYAMLFile = (directory as NSString).appendingPathComponent("gateways.yaml")
         self.secretsFile = (directory as NSString).appendingPathComponent("secrets.json")
         self.stateFile = (directory as NSString).appendingPathComponent("state.json")
-        self.claudeSettingsFile = (root as NSString)
-            .appendingPathComponent(".claude/settings.local.json")
     }
 
     /// Walks up from `startDirectory` looking for the nearest `.agentmux/gateways.json`.

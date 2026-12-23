@@ -49,8 +49,6 @@ extension AgentConfig {
 
 struct InjectionContext {
     let resolver: SecretResolver
-    /// The project's local Claude settings, used to identify a helper left by am extension.
-    var claudeSettingsFile: String? = nil
     /// Builds a shell command that prints the named secret, for an agent that
     /// can fetch its key on demand rather than being handed it up front.
     let secretHelperCommand: (String) throws -> String

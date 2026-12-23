@@ -65,7 +65,6 @@ am ls                     # 列出這個專案的閘道、支援的 Agent 和金
 am <claude|codex|agy>     # 從選單選擇閘道並啟動對應 Agent
 am -g my-gateway claude   # 指定閘道 ID，跳過選單
 am --dry-run claude       # 預覽啟動設定
-am extension              # 設定 VS Code 的 Claude Code 擴充套件
 am --help                 # 查看完整用法
 ```
 
@@ -162,7 +161,6 @@ am codex resume <id>
 ```gitignore
 .agentmux/secrets.json
 .agentmux/state.json
-.claude/settings.local.json
 ```
 
 ## 啟動時怎麼套用設定
@@ -177,7 +175,6 @@ am codex resume <id>
 | Antigravity CLI | 透過 `AGY_LLM_GATEWAY_URL` 指定閘道，搭配 `--settings` 與 `--no-server` 隔離當次啟動 | 透過 `AGY_LLM_GATEWAY_API_KEY` 環境變數讀取 |
 
 使用 `am claude` 切回官方登入時，會在當次啟動停用原有的金鑰讀取指令。
-切到免金鑰的第三方閘道時，會停用先前由 `am extension` 設定的金鑰指令，保留使用者自行設定的指令。
 
 使用 `am agy` 時會自動向閘道探勘可用模型（可用 `/model` 查看），並隔離背景共用 server，避免與直接執行 `agy` 互相干擾。
 
@@ -195,28 +192,6 @@ am codex resume <id>
 
 **Codex CLI** 可以輸入 `/status`，在 **Model provider** 查看目前的閘道。
 `am add` 會用第三方閘道的名稱作為 provider ID。
-
-## VS Code 的 Claude Code 擴充套件
-
-VS Code 擴充套件會自行啟動 Claude Code。要替它指定閘道，請在專案裡執行以下指令。
-
-```sh
-am extension
-```
-
-選好閘道後，只有當 `ANTHROPIC_AUTH_TOKEN` 完整引用一把金鑰（例如 `${secret:my-gateway_key}`）時，
-`am` 才會顯示金鑰選單並預選該金鑰。你可以直接按 Enter，也可以改選其他金鑰。
-
-`am` 會更新專案的 `.claude/settings.local.json`，下次啟動擴充套件時生效。
-這個指令只會修改兩個欄位。
-
-- `env.ANTHROPIC_BASE_URL` 指定閘道網址。
-- `apiKeyHelper` 記錄取得金鑰的指令和金鑰名稱，必要時會加上 Shell 引號。實際金鑰仍放在 `.agentmux/secrets.json`。
-
-切回 Claude Code 自己的帳號登入時，`am` 會將 `apiKeyHelper` 設為空字串。
-切到免金鑰的第三方閘道時，只會清空之前由 `am extension` 設定的金鑰指令。
-如果清空了原有的指令，`am` 會印出舊值。
-寫入時會保留原有的權限規則、其他環境變數和縮排。如果檔案格式有誤，`am` 會停止並提示你修正。
 
 ## 本機安裝（Homebrew）
 
