@@ -22,13 +22,9 @@ struct LaunchPlan {
             codexStatusLineFile: paths.codexStatusLineFile,
             passthroughArguments: passthroughArguments
         ) { name in
-            // Check here before the agent tries to fetch the key itself.
-            guard resolver.has(name) else {
-                throw AgentMuxError(
-                    "No secret named \"\(name)\"",
-                    hint: "Add \"\(name)\": \"<key>\" to \(paths.secretsFile)"
-                )
-            }
+            // Validate and record the secret so argv/passthrough leak detection
+            // protects apiKeyHelper-backed launches the same way as env-backed ones.
+            _ = try resolver.value(of: name)
             return secretHelperCommand(secretsFile: paths.secretsFile, name: name)
         }
 

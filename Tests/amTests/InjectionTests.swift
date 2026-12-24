@@ -114,6 +114,22 @@ struct CodexInjectionTests {
             try buildCodexInjection(config, context(resolver()))
         }
     }
+
+    @Test("A status line path containing a resolved secret is refused inside Codex injection")
+    func rejectsSecretInStatusLinePath() throws {
+        let root = URL(fileURLWithPath: try scratchDirectory()).appendingPathComponent(TOKEN)
+        let script = root.appendingPathComponent(".codex/statusline.sh")
+        try FileManager.default.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/bash\nexit 0\n".utf8).write(to: script)
+
+        let config = AgentConfig(env: ["AGENTMUX_CODEX_KEY": "${secret:my-gateway_key}"])
+        var injectionContext = context(resolver())
+        injectionContext.codexStatusLineFile = script.path
+        let error = #expect(throws: AgentMuxError.self) {
+            _ = try buildCodexInjection(config, injectionContext)
+        }
+        #expect(error?.message.contains("command line") == true)
+    }
 }
 
 @Suite("Antigravity injection")

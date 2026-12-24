@@ -35,6 +35,28 @@ struct ConfigErrorTests {
         #expect(error?.hint?.contains("JSON object") == true)
     }
 
+    @Test("An unreadable gateways.json reports a read error instead of missing file")
+    func unreadableGatewayFileReportsReadError() throws {
+        let file = try write(#"{"version": 2, "gateways": []}"#)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file) }
+
+        let error = #expect(throws: AgentMuxError.self) { try GatewayStore.load(file) }
+        #expect(error?.message.contains("Cannot read") == true)
+        #expect(error?.hint?.contains("am init") != true)
+    }
+
+    @Test("A dangling symlink at gateways.json reports a read error instead of missing file")
+    func danglingGatewaySymlinkReportsReadError() throws {
+        let root = try scratchDirectory()
+        let link = (root as NSString).appendingPathComponent("gateways.json")
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "/no/such/target.json")
+
+        let error = #expect(throws: AgentMuxError.self) { try GatewayStore.load(link) }
+        #expect(error?.message.contains("Cannot read") == true)
+        #expect(error?.hint?.contains("am init") != true)
+    }
+
     @Test("A leftover YAML config gets its own message")
     func legacyYAMLGetsItsOwnMessage() throws {
         let root = try scratchDirectory()
