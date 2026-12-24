@@ -6,8 +6,11 @@ struct GatewayConnection: Codable, Equatable {
     let secretName: String?
 
     static func isValidBaseURL(_ value: String) -> Bool {
-        guard let url = URL(string: value) else { return false }
-        return url.scheme != nil && url.host != nil
+        guard let url = URL(string: value),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https"
+        else { return false }
+        return url.host != nil
     }
 
     func validatedLogin(gatewayID: String) throws -> GatewayLogin {

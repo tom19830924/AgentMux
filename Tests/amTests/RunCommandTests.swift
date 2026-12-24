@@ -253,6 +253,26 @@ struct RunCommandGuardTests {
         #expect(!FileManager.default.fileExists(atPath: paths.stateFile))
     }
 
+    @Test("A Claude apiKeyHelper secret in passthrough arguments refuses both preview and launch", arguments: [true, false])
+    func rejectsClaudeHelperSecretInPassthrough(dryRun: Bool) throws {
+        let key = "fixture-claude-helper-secret"
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [
+            Gateway(id: "alpha", label: nil, agents: [
+                "claude": AgentConfig(settings: [
+                    "ANTHROPIC_BASE_URL": "https://api.example.com",
+                    "ANTHROPIC_AUTH_TOKEN": "${secret:ref}",
+                ]),
+            ]),
+        ]), secrets: ["ref": key])
+        let args = (dryRun ? ["--dry-run"] : []) + ["-g", "alpha", "claude", "-p", key]
+        let run = try runAm(args, in: paths.root)
+        #expect(run.status == 1)
+        #expect(run.stderr.contains("key on the command line"))
+        #expect(!run.stderr.contains(key))
+        #expect(run.stdout.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: paths.stateFile))
+    }
+
     @Test("Last time's eligible gateway is preselected, with a fallback for stale choices",
           arguments: ["beta", "openai", "missing"])
     func lastChoiceIsPreselected(last: String) throws {

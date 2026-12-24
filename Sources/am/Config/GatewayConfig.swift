@@ -116,7 +116,7 @@ enum GatewayStore {
     }
 
     static func load(_ file: String) throws -> GatewayFile {
-        guard let data = FileManager.default.contents(atPath: file) else {
+        guard let data = try ProjectFile.readIfPresent(file) else {
             throw AgentMuxError(
                 "Cannot find \(file)",
                 hint: "Run `am init` in the project root to create it"

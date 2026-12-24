@@ -76,11 +76,31 @@ struct GatewayFormatTests {
     }
 
     @Test("Custom connection settings require a full URL before generating agent settings",
-          arguments: [nil, "", "api.example.com", "https:example.com"] as [String?])
+          arguments: [nil, "", "api.example.com", "https:example.com", "ftp://api.example.com", "file://localhost/tmp"] as [String?])
     func invalidCustomURLIsRejected(baseURL: String?) {
         let connection = GatewayConnection(baseURL: baseURL, secretName: nil)
         let error = #expect(throws: AgentMuxError.self) { try connection.agentConfig(for: .codex, gatewayID: "custom") }
         #expect(error?.message == "Gateway \"custom\" needs a valid baseURL")
+    }
+
+    @Test("Codex TOML overrides quote non-bare provider keys and escape special characters in values")
+    func codexEscapesSpecialTOMLCharacters() {
+        let provider = "my.gw\"a\\b"
+        let baseURL = "https://api.example.com/v1?x=\"1\"&y=\\n\t"
+        let config = buildCodexConfig(.custom(gatewayID: provider, baseURL: baseURL, secretName: "k"))
+
+        let quotedProvider = #""my.gw\"a\\b""#
+        let quotedBaseURL = #""https://api.example.com/v1?x=\"1\"&y=\\n\t""#
+        #expect(config.args == [
+            "-c", "model_providers.\(quotedProvider).name=\(quotedProvider)",
+            "-c", "model_providers.\(quotedProvider).base_url=\(quotedBaseURL)",
+            "-c", "model_providers.\(quotedProvider).wire_api=\"responses\"",
+            "-c", "model_providers.\(quotedProvider).env_key=\"AGENTMUX_CODEX_KEY\"",
+            "-c", "model_provider=\(quotedProvider)",
+        ])
+        #expect(tomlKey("my-gw_1") == "my-gw_1")
+        #expect(tomlKey("") == "\"\"")
+        #expect(tomlBasicString("a\u{00}\u{08}\u{0c}\u{0d}\u{0a}\u{7f}/z") == #""a\u0000\b\f\r\n\u007f/z""#)
     }
 
     @Test("The wizard saves one shared base URL and secret name for two agents")

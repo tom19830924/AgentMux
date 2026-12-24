@@ -19,6 +19,7 @@ func buildCodexInjection(_ config: AgentConfig, _ context: InjectionContext) thr
     }
 
     var arguments = try config.commandLineArguments()
+    let env = try context.resolver.resolve(config.env)
     if let statusLineFile = context.codexStatusLineFile,
        (try? URL(fileURLWithPath: statusLineFile).resolvingSymlinksInPath()
            .resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
@@ -30,12 +31,7 @@ func buildCodexInjection(_ config: AgentConfig, _ context: InjectionContext) thr
         if !(arguments + context.passthroughArguments).prefix(while: { $0 != "--" }).contains("--no-daemon") {
             arguments.append("--no-daemon")
         }
-        // JSON string escaping also works for a TOML basic string, with
-        // literal slashes and an escaped DEL character.
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.withoutEscapingSlashes]
-        let script = String(decoding: try encoder.encode(statusLineFile), as: UTF8.self)
-            .replacingOccurrences(of: "\u{7f}", with: "\\u007f")
+        let script = tomlBasicString(statusLineFile)
         arguments += [
             "-c", "mcp_servers.agentmux_footer={command=\"/bin/bash\",args=[\(script),\"--mcp\"]}",
             "-c", #"tui.status_line_provider={server="agentmux_footer",tool="statusline"}"#,
@@ -44,6 +40,6 @@ func buildCodexInjection(_ config: AgentConfig, _ context: InjectionContext) thr
 
     return Injection(
         configuredArguments: arguments,
-        env: try context.resolver.resolve(config.env)
+        env: env
     )
 }
