@@ -32,7 +32,7 @@ func buildAgyInjection(_ config: AgentConfig, _ context: InjectionContext) throw
         }
     }
 
-    if let statusLineFile = context.agyStatusLineFile, isRegularFile(atPath: statusLineFile) {
+    if let statusLineFile = context.agyStatusLineFile, ProjectFile.isRegularFile(atPath: statusLineFile) {
         payload["statusLine"] = [
             "type": "command",
             "command": shellQuote(statusLineFile),
@@ -55,9 +55,4 @@ func buildAgyInjection(_ config: AgentConfig, _ context: InjectionContext) throw
         inlineSettings: inlineSettings,
         env: try context.resolver.resolve(config.env)
     )
-}
-
-private func isRegularFile(atPath path: String) -> Bool {
-    var isDirectory: ObjCBool = false
-    return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
 }
