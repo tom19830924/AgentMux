@@ -37,13 +37,29 @@ jobs:
 
           for number in $numbers; do
             pr=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" \
-              --json author,baseRefName,headRefOid,isCrossRepository,isDraft,state)
+              --json author,baseRefName,headRefName,headRefOid,isCrossRepository,isDraft,state)
             if jq -e --arg owner "$OWNER" --arg sha "$TESTED_SHA" '
               .author.login == $owner and .baseRefName == "main"
+              and .headRefName != "main"
               and .headRefOid == $sha and .state == "OPEN"
               and (.isCrossRepository | not) and (.isDraft | not)
             ' <<< "$pr" >/dev/null; then
               gh pr merge "$number" --repo "$GITHUB_REPOSITORY" \
                 --auto --merge --match-head-commit "$TESTED_SHA"
+
+              # Delete the remote head branch once the PR has merged, verifying
+              # the ref still points to the tested commit so newer pushes are kept.
+              merged=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" \
+                --json state,headRefOid)
+              if jq -e --arg sha "$TESTED_SHA" '
+                .state == "MERGED" and .headRefOid == $sha
+              ' <<< "$merged" >/dev/null; then
+                encoded_ref=$(jq -r '.headRefName | split("/") | map(@uri) | join("/")' <<< "$pr")
+                ref_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded_ref" \
+                  --jq 'if type == "object" then .object.sha else "" end' 2>/dev/null || true)
+                if [ "$ref_sha" = "$TESTED_SHA" ]; then
+                  gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$encoded_ref"
+                fi
+              fi
             fi
           done
