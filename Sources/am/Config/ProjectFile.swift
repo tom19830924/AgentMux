@@ -2,6 +2,11 @@ import Darwin
 import Foundation
 
 enum ProjectFile {
+    static func isRegularFile(atPath path: String) -> Bool {
+        (try? URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            .resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+
     /// Only absence permits a caller to start from an empty document.
     static func readIfPresent(_ file: String) throws -> Data? {
         do {

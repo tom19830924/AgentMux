@@ -20,9 +20,7 @@ func buildCodexInjection(_ config: AgentConfig, _ context: InjectionContext) thr
 
     var arguments = try config.commandLineArguments()
     let env = try context.resolver.resolve(config.env)
-    if let statusLineFile = context.codexStatusLineFile,
-       (try? URL(fileURLWithPath: statusLineFile).resolvingSymlinksInPath()
-           .resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+    if let statusLineFile = context.codexStatusLineFile, ProjectFile.isRegularFile(atPath: statusLineFile) {
         guard !context.resolver.containsSecret(statusLineFile) else {
             throw AgentMuxError.keyOnCommandLine
         }
