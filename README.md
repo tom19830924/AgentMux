@@ -111,15 +111,16 @@ am --help                  # 查看完整用法
 更多編譯、測試與發布流程請見 [CONTRIBUTING.md](CONTRIBUTING.md)。授權條款：[MIT](LICENSE)。
 
 <details>
-<summary>開發用：本機 Homebrew 安裝（tom/local，需要 Xcode 16+）</summary>
+<summary>開發用：本機 Homebrew 安裝（tom/local/am-dev，可與正式版並存，需要 Xcode 16+）</summary>
 
-1. 建立本機 tap（已有可略過）並新增 `Formula/am.rb`（將 `WORKTREE` 換成本機路徑）：
+1. 建立本機 tap（已有可略過）並新增 `Formula/am-dev.rb`（將 `WORKTREE` 換成本機路徑）：
    ```sh
    brew tap-new tom/local --no-git
-   nano "$(brew --repository tom/local)/Formula/am.rb"
+   mkdir -p "$(brew --repository tom/local)/Formula"
+   nano "$(brew --repository tom/local)/Formula/am-dev.rb"
    ```
    ```ruby
-   class Am < Formula
+   class AmDev < Formula
      WORKTREE = "/Users/tom/workspace/AgentMux".freeze
 
      desc "AgentMux (Swift, local working tree)"
@@ -132,16 +133,15 @@ am --help                  # 查看完整用法
        scratch = buildpath/"swift-build"
        system "swift", "build", "--disable-sandbox", "--package-path", WORKTREE,
               "--scratch-path", scratch, "-c", "release", "--product", "am"
-       bin.install scratch/"release/am"
+       bin.install scratch/"release/am" => "am-dev"
      end
    end
    ```
-2. 切換安裝、更新或移除：
+2. 安裝、更新或移除（與正式版 `am` 並存，不需先移除正式版）：
    ```sh
-   brew uninstall tom19830924/tap/am        # 若已裝正式版先移除
-   brew install --HEAD tom/local/am         # 安裝本機版（am --version 顯示 dev）
-   brew reinstall tom/local/am              # 改完程式碼或切分支後重新編譯工作目錄
-   brew uninstall tom/local/am              # 移除後可再裝回正式版
+   brew install --HEAD tom/local/am-dev     # 安裝本機版（am-dev --version 顯示 dev）
+   brew reinstall tom/local/am-dev          # 改完程式碼或切分支後重新編譯工作目錄
+   brew uninstall tom/local/am-dev          # 移除本機版（不影響正式版 am）
    ```
 
 </details>
