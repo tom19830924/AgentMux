@@ -43,6 +43,7 @@ am edit                    # 修改既有第三方閘道的 Base URL 或金鑰
 am delete                  # 刪除閘道或個別 Agent（保留 secrets.json 內金鑰）
 am key set [key-name]      # 遮蔽輸入並更新指定金鑰，所有引用閘道立即生效
 am ls                      # 列出閘道、支援的 Agent 與金鑰狀態
+am statusline <agent>      # 寫出內建狀態列腳本到 .agentmux/<agent>/statusline.sh（claude|codex|agy）
 am <claude|codex|agy>      # 從選單選擇閘道並啟動（預選上次使用的閘道）
 am -g <id> <agent>         # 指定閘道 ID，跳過選單
 am --dry-run <agent>       # 預覽實際啟動命令與格式化後的設定
@@ -62,9 +63,15 @@ am --help                  # 查看完整用法
 
 ```text
 .agentmux/
-├── gateways.json   # 閘道、Agent 設定與金鑰名稱（可進版控）
-├── secrets.json    # 實際 API 金鑰，權限 0600（勿進版控）
-└── state.json      # 各 Agent 上次選擇的閘道（勿進版控）
+├── gateways.json          # 閘道、Agent 設定與金鑰名稱（可進版控）
+├── secrets.json           # 實際 API 金鑰，權限 0600（勿進版控）
+├── state.json             # 各 Agent 上次選擇的閘道（勿進版控）
+├── agy/
+│   └── statusline.sh      # 選用：由 am statusline agy 產生的狀態列腳本
+├── claude/
+│   └── statusline.sh      # 選用：由 am statusline claude 產生的狀態列腳本
+└── codex/
+    └── statusline.sh      # 選用：由 am statusline codex 產生的狀態列腳本
 ```
 
 若要將 `gateways.json` 放進版控，請自行把 `.agentmux/secrets.json` 與 `.agentmux/state.json` 加入 `.gitignore`。
@@ -102,8 +109,9 @@ am --help                  # 查看完整用法
 
 - **個別 CLI 行為**：`am claude` 切回官方登入會停用金鑰讀取指令；`am agy` 會自動探勘可用模型（`/model`）並隔離背景 server；Codex CLI 可用 `/status` 的 **Model provider** 查看目前閘道（若曾選過舊 `chat` 格式請改用 `/v1/responses` 並以 `am add` 覆寫）。
 - **狀態列腳本**：
-  - 專案根目錄存在 `.agents/statusline.sh` 時，`am agy` 會自動透過 `--settings` 載入。
-  - 專案根目錄存在 `.codex/statusline.sh` 時，`am codex` 會以 `--no-daemon` 註冊並選用 `agentmux_footer` MCP provider（腳本須支援 `/bin/bash <script> --mcp` 並提供 `statusline` tool，需 Codex CLI 0.171.0+）。本專案範例腳本需 `jq`，顯示快取狀態、Cache miss 次數、冷重寫 Token 估算，以及官方帳號 5 小時／一週剩餘額度（如 `5h 82% · 7d 91%`）。
+  - 執行 `am statusline <claude|codex|agy>` 會將隨附的預設腳本寫入 `.agentmux/<agent>/statusline.sh`（若已存在則保留不覆蓋；想還原可刪檔後重跑）。`am` 只檢查 `.agentmux/<agent>/statusline.sh`，不存在則不注入（不會讀取 `.agents/`、`.claude/`、`.codex/`）。
+  - 存在 `.agentmux/claude/statusline.sh` 或 `.agentmux/agy/statusline.sh` 時，分別由 `am claude` / `am agy` 透過 `--settings` 動態載入（修改腳本存檔免重啟即更新）。
+  - 存在 `.agentmux/codex/statusline.sh` 時，`am codex` 會以 `--no-daemon` 註冊並選用 `agentmux_footer` MCP provider（腳本須支援 `/bin/bash <script> --mcp` 並提供 `statusline` tool，需 Codex CLI 0.171.0+）。內建腳本需 `jq`，顯示快取狀態、Cache miss 次數、冷重寫 Token 估算，以及官方帳號 5 小時／一週剩餘額度（如 `5h 82% · 7d 91%`）。
 - **安全性與程序交接**：若解析出的金鑰出現在命令列參數中會立即停止啟動；`--dry-run` 會遮蔽環境變數金鑰。`am` 透過 `execvp` 將程序交給 Agent，設定僅對當次執行生效。
 
 ## 開發與授權

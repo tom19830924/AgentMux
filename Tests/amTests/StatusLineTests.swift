@@ -68,13 +68,110 @@ struct StatusLineTests {
     }
 }
 
+@Suite("Claude project status line", .serialized)
+struct ClaudeStatusLineTests {
+    private struct ClaudeStatusLineReport: Decodable {
+        struct Settings: Decodable {
+            struct StatusLine: Decodable, Equatable {
+                let type: String
+                let command: String
+                let refreshInterval: Int
+                let padding: Int
+            }
+
+            let statusLine: StatusLine?
+        }
+
+        let argv: [String]
+        let settings: Settings?
+    }
+
+    @Test("Project .agentmux/claude/statusline.sh is injected into claude --settings for official and third-party gateways, including from subdirectories; .claude/statusline.sh is ignored",
+          arguments: ["anthropic", "proxy-gw"])
+    func injectsProjectStatusLine(gatewayID: String) throws {
+        let baseRoot = try scratchDirectory()
+        let spacedRoot = (baseRoot as NSString).appendingPathComponent("my project")
+        let paths = ProjectPaths(root: spacedRoot)
+        try FileManager.default.createDirectory(atPath: paths.directory, withIntermediateDirectories: true)
+        try GatewayStore.save(
+            GatewayFile(gateways: [
+                officialGateway(.claude),
+                connectedGateway(id: "proxy-gw", baseURL: "https://api.example.com", secretName: "proxy_key", agents: [.claude, .codex, .agy]),
+            ]),
+            to: paths.configFile
+        )
+        try SecretStore.save(["proxy_key": "sk-fixture-secret"], to: paths.secretsFile)
+
+        // Even if .claude/statusline.sh exists, am does not read agent-native directories.
+        let agentNativeScript = (paths.root as NSString).appendingPathComponent(".claude/statusline.sh")
+        try FileManager.default.createDirectory(
+            atPath: (agentNativeScript as NSString).deletingLastPathComponent,
+            withIntermediateDirectories: true
+        )
+        try Data("#!/usr/bin/env bash\necho ignored\n".utf8).write(to: URL(fileURLWithPath: agentNativeScript))
+
+        let beforePreview = try runAm(["-g", gatewayID, "--dry-run", "claude"], in: paths.root)
+        #expect(beforePreview.status == 0)
+        #expect(!beforePreview.stdout.contains("statusLine"))
+
+        let scriptPath = (paths.root as NSString).appendingPathComponent(".agentmux/claude/statusline.sh")
+        try FileManager.default.createDirectory(
+            atPath: (scriptPath as NSString).deletingLastPathComponent,
+            withIntermediateDirectories: true
+        )
+        try Data("#!/usr/bin/env bash\necho ok\n".utf8).write(to: URL(fileURLWithPath: scriptPath))
+        let canonical = try #require(realpath(scriptPath, nil))
+        defer { free(canonical) }
+        let resolvedScriptPath = String(cString: canonical)
+
+        let nested = (paths.root as NSString).appendingPathComponent("Sources/Sub")
+        try FileManager.default.createDirectory(atPath: nested, withIntermediateDirectories: true)
+
+        let afterPreview = try runAm(["-g", gatewayID, "--dry-run", "claude"], in: nested)
+        #expect(afterPreview.status == 0)
+        #expect(afterPreview.stdout.contains("\"statusLine\""))
+        #expect(afterPreview.stdout.contains(shellQuote(resolvedScriptPath)))
+        #expect(!afterPreview.stdout.contains("sk-fixture-secret"))
+
+        let launch = try runAm(["-g", gatewayID, "claude"], in: nested)
+        #expect(launch.status == 0)
+        let report = try JSONDecoder().decode(ClaudeStatusLineReport.self, from: Data(launch.stdout.utf8))
+        #expect(report.argv.first == "--settings")
+        #expect(report.settings?.statusLine == .init(
+            type: "command",
+            command: shellQuote(resolvedScriptPath),
+            refreshInterval: 10,
+            padding: 0
+        ))
+
+        if gatewayID == "proxy-gw" {
+            for other in ["codex", "agy"] {
+                let preview = try runAm(["-g", "proxy-gw", "--dry-run", other], in: nested)
+                #expect(preview.status == 0)
+                #expect(!preview.stdout.contains("statusLine"))
+            }
+        }
+    }
+
+    @Test("A directory at .agentmux/claude/statusline.sh is ignored")
+    func ignoresDirectoryAtStatusLinePath() throws {
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [try officialGateway(.claude)]))
+        let dirPath = (paths.root as NSString).appendingPathComponent(".agentmux/claude/statusline.sh")
+        try FileManager.default.createDirectory(atPath: dirPath, withIntermediateDirectories: true)
+
+        let preview = try runAm(["-g", "anthropic", "--dry-run", "claude"], in: paths.root)
+        #expect(preview.status == 0)
+        #expect(!preview.stdout.contains("statusLine"))
+    }
+}
+
 @Suite("Codex project status line", .serialized)
 struct CodexStatusLineTests {
     private struct LaunchReport: Decodable {
         let argv: [String]
     }
 
-    @Test("Project .codex/statusline.sh registers a session-local MCP provider for every Codex gateway",
+    @Test("Project .agentmux/codex/statusline.sh registers a session-local MCP provider for every Codex gateway; .codex/statusline.sh is ignored",
           arguments: ["openai", "proxy-gw"])
     func injectsProjectStatusLine(gatewayID: String) throws {
         let root = URL(fileURLWithPath: try scratchDirectory())
@@ -87,12 +184,17 @@ struct CodexStatusLineTests {
         ]), to: paths.configFile)
         try SecretStore.save(["proxy_key": "sk-fixture-secret"], to: paths.secretsFile)
 
+        // Even if .codex/statusline.sh exists, am does not read agent-native directories.
+        let agentNativeScript = root.appendingPathComponent(".codex/statusline.sh")
+        try FileManager.default.createDirectory(at: agentNativeScript.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/bash\nexit 0\n".utf8).write(to: agentNativeScript)
+
         let before = try runAm(["-g", gatewayID, "codex"], in: paths.root)
         #expect(before.status == 0)
         let original = try JSONDecoder().decode(LaunchReport.self, from: Data(before.stdout.utf8))
         #expect(!original.argv.contains("--no-daemon"))
 
-        let script = root.appendingPathComponent(".codex/statusline.sh")
+        let script = root.appendingPathComponent(".agentmux/codex/statusline.sh")
         try FileManager.default.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/bin/bash\nexit 0\n".utf8).write(to: script)
         let canonical = try #require(realpath(script.path, nil))
@@ -121,10 +223,10 @@ struct CodexStatusLineTests {
         #expect(report.argv == original.argv + injected + resume)
     }
 
-    @Test("A directory at .codex/statusline.sh is ignored")
+    @Test("A directory at .agentmux/codex/statusline.sh is ignored")
     func ignoresDirectoryAtStatusLinePath() throws {
         let paths = try projectFixture(gateways: GatewayFile(gateways: [try officialGateway(.codex)]))
-        let script = URL(fileURLWithPath: paths.root).appendingPathComponent(".codex/statusline.sh")
+        let script = URL(fileURLWithPath: paths.root).appendingPathComponent(".agentmux/codex/statusline.sh")
         try FileManager.default.createDirectory(at: script, withIntermediateDirectories: true)
         let run = try runAm(["-g", "openai", "codex"], in: paths.root)
         #expect(run.status == 0)
@@ -138,7 +240,7 @@ struct CodexStatusLineTests {
         let paths = try projectFixture(gateways: GatewayFile(gateways: [
             Gateway(id: "alpha", label: nil, agents: ["codex": AgentConfig(args: args)]),
         ]))
-        let script = URL(fileURLWithPath: paths.root).appendingPathComponent(".codex/statusline.sh")
+        let script = URL(fileURLWithPath: paths.root).appendingPathComponent(".agentmux/codex/statusline.sh")
         try FileManager.default.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/bin/bash\nexit 0\n".utf8).write(to: script)
         let passthrough = configured ? [] : ["--no-daemon"]
@@ -147,6 +249,104 @@ struct CodexStatusLineTests {
         let report = try JSONDecoder().decode(LaunchReport.self, from: Data(run.stdout.utf8))
         #expect(report.argv.filter { $0 == "--no-daemon" }.count == 1)
         #expect(report.argv.contains { $0.hasPrefix("tui.status_line_provider=") })
+    }
+}
+
+@Suite("Antigravity project status line", .serialized)
+struct AgyStatusLineTests {
+    private struct AgyStatusLineReport: Decodable {
+        struct Settings: Decodable {
+            struct StatusLine: Decodable, Equatable {
+                let type: String
+                let command: String
+                let enabled: Bool
+            }
+
+            let modelProvider: String?
+            let statusLine: StatusLine?
+        }
+
+        let argv: [String]
+        let settings: Settings?
+    }
+
+    @Test("Project .agentmux/agy/statusline.sh is injected into agy --settings for official and third-party gateways, including from subdirectories; .agents/statusline.sh is ignored",
+          arguments: ["google", "proxy-gw"])
+    func injectsProjectStatusLine(gatewayID: String) throws {
+        let baseRoot = try scratchDirectory()
+        let spacedRoot = (baseRoot as NSString).appendingPathComponent("my project")
+        let paths = ProjectPaths(root: spacedRoot)
+        try FileManager.default.createDirectory(atPath: paths.directory, withIntermediateDirectories: true)
+        try GatewayStore.save(
+            GatewayFile(gateways: [
+                officialGateway(.agy),
+                connectedGateway(id: "proxy-gw", baseURL: "https://api.example.com", secretName: "proxy_key", agents: [.agy, .claude, .codex]),
+            ]),
+            to: paths.configFile
+        )
+        try SecretStore.save(["proxy_key": "sk-fixture-secret"], to: paths.secretsFile)
+
+        // Even if .agents/statusline.sh exists, am does not read agent-native directories.
+        let agentNativeScript = (paths.root as NSString).appendingPathComponent(".agents/statusline.sh")
+        try FileManager.default.createDirectory(
+            atPath: (agentNativeScript as NSString).deletingLastPathComponent,
+            withIntermediateDirectories: true
+        )
+        try Data("#!/usr/bin/env bash\necho ignored\n".utf8).write(to: URL(fileURLWithPath: agentNativeScript))
+
+        let beforePreview = try runAm(["-g", gatewayID, "--dry-run", "agy"], in: paths.root)
+        #expect(beforePreview.status == 0)
+        #expect(!beforePreview.stdout.contains("statusLine"))
+
+        // Add .agentmux/agy/statusline.sh and run from a nested subdirectory.
+        let scriptPath = (paths.root as NSString).appendingPathComponent(".agentmux/agy/statusline.sh")
+        try FileManager.default.createDirectory(
+            atPath: (scriptPath as NSString).deletingLastPathComponent,
+            withIntermediateDirectories: true
+        )
+        try Data("#!/usr/bin/env bash\necho ok\n".utf8).write(to: URL(fileURLWithPath: scriptPath))
+        let canonical = try #require(realpath(scriptPath, nil))
+        defer { free(canonical) }
+        let resolvedScriptPath = String(cString: canonical)
+
+        let nested = (paths.root as NSString).appendingPathComponent("Sources/Sub")
+        try FileManager.default.createDirectory(atPath: nested, withIntermediateDirectories: true)
+
+        let afterPreview = try runAm(["-g", gatewayID, "--dry-run", "agy"], in: nested)
+        #expect(afterPreview.status == 0)
+        #expect(afterPreview.stdout.contains("\"statusLine\""))
+        #expect(afterPreview.stdout.contains(shellQuote(resolvedScriptPath)))
+
+        let launch = try runAm(["-g", gatewayID, "agy"], in: nested)
+        #expect(launch.status == 0)
+        let report = try JSONDecoder().decode(AgyStatusLineReport.self, from: Data(launch.stdout.utf8))
+        #expect(report.argv.first == "--settings")
+        #expect(report.settings?.modelProvider == "")
+        #expect(report.settings?.statusLine == .init(
+            type: "command",
+            command: shellQuote(resolvedScriptPath),
+            enabled: true
+        ))
+
+        // Claude and Codex are unaffected by .agentmux/agy/statusline.sh.
+        if gatewayID == "proxy-gw" {
+            for other in ["claude", "codex"] {
+                let preview = try runAm(["-g", "proxy-gw", "--dry-run", other], in: nested)
+                #expect(preview.status == 0)
+                #expect(!preview.stdout.contains("statusLine"))
+            }
+        }
+    }
+
+    @Test("A directory at .agentmux/agy/statusline.sh is ignored")
+    func ignoresDirectoryAtStatusLinePath() throws {
+        let paths = try projectFixture(gateways: GatewayFile(gateways: [try officialGateway(.agy)]))
+        let dirPath = (paths.root as NSString).appendingPathComponent(".agentmux/agy/statusline.sh")
+        try FileManager.default.createDirectory(atPath: dirPath, withIntermediateDirectories: true)
+
+        let preview = try runAm(["-g", "google", "--dry-run", "agy"], in: paths.root)
+        #expect(preview.status == 0)
+        #expect(!preview.stdout.contains("statusLine"))
     }
 }
 
@@ -260,7 +460,7 @@ struct StatusLineScriptTests {
           }
         }
         """
-        let both = try runScript(".claude/statusline.sh", stdin: bothPayload)
+        let both = try runScript("Templates/claude/statusline.sh", stdin: bothPayload)
         #expect(both.status == 0)
         #expect(stripANSI(both.stdout).hasSuffix("│ 5h 82% · 7d 91%"))
         #expect(both.stdout.contains("\u{001B}[38;5;108m5h 82%\u{001B}[0m"))
@@ -276,7 +476,7 @@ struct StatusLineScriptTests {
           }
         }
         """
-        let low = try runScript(".claude/statusline.sh", stdin: lowPayload)
+        let low = try runScript("Templates/claude/statusline.sh", stdin: lowPayload)
         #expect(low.status == 0)
         #expect(stripANSI(low.stdout).hasSuffix("│ 5h 15% · 7d 40%"))
         #expect(low.stdout.contains("\u{001B}[38;5;174m5h 15%\u{001B}[0m"))
@@ -292,7 +492,7 @@ struct StatusLineScriptTests {
           }
         }
         """
-        let weeklyOnly = try runScript(".claude/statusline.sh", stdin: weeklyOnlyPayload)
+        let weeklyOnly = try runScript("Templates/claude/statusline.sh", stdin: weeklyOnlyPayload)
         #expect(weeklyOnly.status == 0)
         #expect(stripANSI(weeklyOnly.stdout).hasSuffix("│ 7d 75%"))
         #expect(!stripANSI(weeklyOnly.stdout).contains("5h"))
@@ -304,7 +504,7 @@ struct StatusLineScriptTests {
           "cost": {"total_cost_usd": 0.5}
         }
         """
-        let noQuota = try runScript(".claude/statusline.sh", stdin: noQuotaPayload)
+        let noQuota = try runScript("Templates/claude/statusline.sh", stdin: noQuotaPayload)
         #expect(noQuota.status == 0)
         #expect(stripANSI(noQuota.stdout).hasSuffix("0 tok ($0.50)"))
         #expect(!stripANSI(noQuota.stdout).contains("5h"))
@@ -329,7 +529,7 @@ struct StatusLineScriptTests {
           \(sharedQuota)
         }
         """
-        let gemini = try runScript(".agents/statusline.sh", stdin: geminiPayload)
+        let gemini = try runScript("Templates/agy/statusline.sh", stdin: geminiPayload)
         #expect(gemini.status == 0)
         #expect(stripANSI(gemini.stdout).hasSuffix("│ 5h 82% · 7d 91%"))
         #expect(gemini.stdout.contains("\u{001B}[38;5;108m5h 82%\u{001B}[0m"))
@@ -342,7 +542,7 @@ struct StatusLineScriptTests {
           \(sharedQuota)
         }
         """
-        let thirdParty = try runScript(".agents/statusline.sh", stdin: thirdPartyModelPayload)
+        let thirdParty = try runScript("Templates/agy/statusline.sh", stdin: thirdPartyModelPayload)
         #expect(thirdParty.status == 0)
         #expect(stripANSI(thirdParty.stdout).hasSuffix("│ 5h 15% · 7d 45%"))
         #expect(thirdParty.stdout.contains("\u{001B}[38;5;174m5h 15%\u{001B}[0m"))
@@ -358,7 +558,7 @@ struct StatusLineScriptTests {
           }
         }
         """
-        let weeklyOnly = try runScript(".agents/statusline.sh", stdin: weeklyOnlyPayload)
+        let weeklyOnly = try runScript("Templates/agy/statusline.sh", stdin: weeklyOnlyPayload)
         #expect(weeklyOnly.status == 0)
         #expect(stripANSI(weeklyOnly.stdout).hasSuffix("│ 7d 73%"))
         #expect(!stripANSI(weeklyOnly.stdout).contains("5h"))
@@ -369,7 +569,7 @@ struct StatusLineScriptTests {
           "context_window": {"used_percentage": 12}
         }
         """
-        let noQuota = try runScript(".agents/statusline.sh", stdin: noQuotaPayload)
+        let noQuota = try runScript("Templates/agy/statusline.sh", stdin: noQuotaPayload)
         #expect(noQuota.status == 0)
         #expect(stripANSI(noQuota.stdout).hasSuffix("0 tok"))
         #expect(!stripANSI(noQuota.stdout).contains("5h"))
@@ -398,7 +598,7 @@ struct StatusLineScriptTests {
         """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
 
         let fromRollout = try runScript(
-            ".codex/statusline.sh",
+            "Templates/codex/statusline.sh",
             arguments: ["--mcp"],
             stdin: rolloutRequest,
             env: ["CODEX_HOME": codexHome.path]
@@ -416,7 +616,7 @@ struct StatusLineScriptTests {
         """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
 
         let fromLive = try runScript(
-            ".codex/statusline.sh",
+            "Templates/codex/statusline.sh",
             arguments: ["--mcp"],
             stdin: liveRequest,
             env: ["CODEX_HOME": codexHome.path]
@@ -439,7 +639,7 @@ struct StatusLineScriptTests {
         {"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"ui://agentmux-footer/footer","_meta":{"com.openai/codex-statusline-state":{"thread":{"id":"\(expiredThreadID)","model":{"display_name":"GPT-6.2 Sol"},"usage":{"context":{"used_percentage":25}}}}}}}
         """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
         let fromExpired = try runScript(
-            ".codex/statusline.sh",
+            "Templates/codex/statusline.sh",
             arguments: ["--mcp"],
             stdin: expiredRequest,
             env: ["CODEX_HOME": codexHome.path]
@@ -454,7 +654,7 @@ struct StatusLineScriptTests {
         {"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"ui://agentmux-footer/footer","_meta":{"com.openai/codex-statusline-state":{"rate_limits":{"primary":{"used_percent":20,"window_minutes":10080,"resets_at":\(future + 86400)}},"thread":{"id":"thread-no-rollout","model":{"display_name":"GPT-6.2 Sol"},"usage":{"context":{"used_percentage":25}}}}}}}
         """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
         let weeklyPrimary = try runScript(
-            ".codex/statusline.sh",
+            "Templates/codex/statusline.sh",
             arguments: ["--mcp"],
             stdin: weeklyPrimaryRequest,
             env: ["CODEX_HOME": codexHome.path]
@@ -469,7 +669,7 @@ struct StatusLineScriptTests {
         {"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"ui://agentmux-footer/footer","_meta":{"com.openai/codex-statusline-state":{"thread":{"id":"thread-no-rollout","model":{"display_name":"GPT-6.2 Sol"},"usage":{"context":{"used_percentage":25}}}}}}}
         """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
         let noQuota = try runScript(
-            ".codex/statusline.sh",
+            "Templates/codex/statusline.sh",
             arguments: ["--mcp"],
             stdin: noQuotaRequest,
             env: ["CODEX_HOME": codexHome.path]

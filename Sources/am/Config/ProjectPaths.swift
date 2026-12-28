@@ -9,9 +9,11 @@ struct ProjectPaths {
     let secretsFile: String
     let stateFile: String
     /// Optional per-project status line script for Antigravity CLI.
-    let agyStatusLineFile: String
+    var agyStatusLineFile: String { statusLineFile(for: .agy) }
+    /// Optional per-project status line script for Claude Code.
+    var claudeStatusLineFile: String { statusLineFile(for: .claude) }
     /// Optional per-project status line MCP provider for Codex CLI.
-    let codexStatusLineFile: String
+    var codexStatusLineFile: String { statusLineFile(for: .codex) }
 
     static let directoryName = ".agentmux"
 
@@ -23,10 +25,14 @@ struct ProjectPaths {
         self.legacyYAMLFile = (directory as NSString).appendingPathComponent("gateways.yaml")
         self.secretsFile = (directory as NSString).appendingPathComponent("secrets.json")
         self.stateFile = (directory as NSString).appendingPathComponent("state.json")
-        self.agyStatusLineFile = (root as NSString)
-            .appendingPathComponent(".agents/statusline.sh")
-        self.codexStatusLineFile = (root as NSString)
-            .appendingPathComponent(".codex/statusline.sh")
+    }
+
+    func agentDirectory(for agent: Agent) -> String {
+        (directory as NSString).appendingPathComponent(agent.id)
+    }
+
+    func statusLineFile(for agent: Agent) -> String {
+        (agentDirectory(for: agent) as NSString).appendingPathComponent("statusline.sh")
     }
 
     /// Walks up from `startDirectory` looking for the nearest `.agentmux/gateways.json`.

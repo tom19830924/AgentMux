@@ -26,12 +26,24 @@ import Foundation
 struct ClaudeSettings: Equatable {
     var env: [String: String] = [:]
     var apiKeyHelper: String?
+    var statusLineCommand: String?
 
-    var isEmpty: Bool { env.isEmpty && apiKeyHelper == nil }
+    var isEmpty: Bool { env.isEmpty && apiKeyHelper == nil && statusLineCommand == nil }
 
     func jsonObject() -> [String: Any] {
-        var object: [String: Any] = ["env": env]
+        var object: [String: Any] = [:]
+        if !env.isEmpty || apiKeyHelper != nil {
+            object["env"] = env
+        }
         if let apiKeyHelper { object["apiKeyHelper"] = apiKeyHelper }
+        if let statusLineCommand {
+            object["statusLine"] = [
+                "type": "command",
+                "command": statusLineCommand,
+                "refreshInterval": 10,
+                "padding": 0,
+            ]
+        }
         return object
     }
 }
@@ -56,6 +68,13 @@ func claudeSettings(_ config: AgentConfig, _ context: InjectionContext) throws -
         // Official login overrides a lower-priority helper for this launch.
         settings.env["ANTHROPIC_AUTH_TOKEN"] = ""
         settings.apiKeyHelper = ""
+    }
+
+    if let statusLineFile = context.claudeStatusLineFile, ProjectFile.isRegularFile(atPath: statusLineFile) {
+        guard !context.resolver.containsSecret(statusLineFile) else {
+            throw AgentMuxError.keyOnCommandLine
+        }
+        settings.statusLineCommand = shellQuote(statusLineFile)
     }
 
     return settings

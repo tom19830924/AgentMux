@@ -59,7 +59,7 @@ struct CommandSurfaceTests {
         let root = try scratchDirectory()
         let run = try runAm(["--help"], in: root)
         #expect(run.status == 0)
-        for command in ["am init", "am add", "am edit", "am delete", "am key set [<name>]", "am ls"] {
+        for command in ["am init", "am add", "am edit", "am delete", "am key set [<name>]", "am ls", "am statusline <agent>"] {
             #expect(run.stdout.contains(command))
         }
         #expect(!run.stdout.contains("am extension"))
@@ -196,6 +196,24 @@ struct CommandSurfaceTests {
         let run = try runAm(["ls"], in: try scratchDirectory())
         #expect(run.status != 0)
         #expect(run.stderr.contains("am init"))
+    }
+
+    @Test("agy is a recognized agent with official gateway ID google")
+    func recognizesAgyAgent() throws {
+        #expect(Agent.isAgent("agy"))
+        let agent = try Agent.named("agy")
+        #expect(agent.id == "agy")
+        #expect(agent.displayName == "Antigravity CLI")
+        #expect(agent.officialId == "google")
+        #expect(Agent.officialAgent(forGatewayID: "google") == agent)
+    }
+
+    @Test("--help advertises agy")
+    func helpListsAgy() throws {
+        let run = try runAm(["--help"], in: try scratchDirectory())
+        #expect(run.status == 0)
+        #expect(run.stdout.contains("agy"))
+        #expect(run.stdout.contains("Antigravity CLI"))
     }
 }
 
