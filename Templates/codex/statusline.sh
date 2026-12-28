@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
+# Codex CLI 狀態列：thread 名稱、模型、上下文、快取經過時間與冷重寫估算、累計用量、剩餘額度
 set -eu
 
-# From the project root: ./.codex/statusline.sh [resume --last]
+# From the project root: ./.agentmux/codex/statusline.sh [resume --last]
 # Codex excludes project-defined MCP servers from footer discovery. Register
 # this file only for the local CLI process, leaving the user config untouched.
 if [[ ${1-} != --mcp ]]; then
@@ -178,7 +179,8 @@ while IFS= read -r request || [[ -n $request ]]; do
         else empty end),
         cache,
         (if $t != null then
-          ($t.total_input_tokens - $t.cache_read_input_tokens + $t.output_tokens) as $total
+          ((($t.total_input_tokens // 0) - ($t.cache_read_input_tokens // 0) + ($t.output_tokens // 0))
+            | if . < 0 then 0 else . end) as $total
           | {type: "text", children: [
               ($total | human), (" tok" | dim),
               (if $usd != null then " ($\($usd | money))" | dim else empty end)

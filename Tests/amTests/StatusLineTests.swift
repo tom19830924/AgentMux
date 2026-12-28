@@ -509,6 +509,12 @@ struct StatusLineScriptTests {
         #expect(stripANSI(noQuota.stdout).hasSuffix("0 tok ($0.50)"))
         #expect(!stripANSI(noQuota.stdout).contains("5h"))
         #expect(!stripANSI(noQuota.stdout).contains("7d"))
+
+        // Missing display_name falls back cleanly instead of throwing a jq type error.
+        let minimalPayload = #"{"model":{},"context_window":{}}"#
+        let minimal = try runScript("Templates/claude/statusline.sh", stdin: minimalPayload)
+        #expect(minimal.status == 0)
+        #expect(stripANSI(minimal.stdout).hasPrefix("Claude │ ctx 0%"))
     }
 
     @Test("Antigravity statusline renders remaining 5h and 7d quota for active model family and omits when absent")
@@ -679,5 +685,19 @@ struct StatusLineScriptTests {
         #expect(noQuotaRendered.hasSuffix("cache ?"))
         #expect(!noQuotaRendered.contains("5h"))
         #expect(!noQuotaRendered.contains("7d"))
+
+        // Partial usage.total (e.g. missing cache_read_input_tokens) renders safely without JSON-RPC error.
+        let partialUsageRequest = """
+        {"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"ui://agentmux-footer/footer","_meta":{"com.openai/codex-statusline-state":{"thread":{"id":"thread-no-rollout","model":{"display_name":"GPT-6.2 Sol"},"usage":{"total":{"total_input_tokens":2000,"output_tokens":500}}}}}}}
+        """.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+        let partialUsage = try runScript(
+            "Templates/codex/statusline.sh",
+            arguments: ["--mcp"],
+            stdin: partialUsageRequest,
+            env: ["CODEX_HOME": codexHome.path]
+        )
+        #expect(partialUsage.status == 0)
+        let partialRendered = flattenCodexTree(try parseCodexFooterTree(from: partialUsage.stdout))
+        #expect(partialRendered.contains("2k tok"))
     }
 }
