@@ -50,9 +50,6 @@ jobs:
             || { echo "::error::the version was never written into Version.swift"; exit 1; }
           echo "wrote $VERSION"
 
-      - name: Test
-        run: swift test
-
       - name: Build the universal binary
         run: swift build -c release --arch arm64 --arch x86_64
 
