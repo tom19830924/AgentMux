@@ -567,7 +567,7 @@ struct SharedKeyTests {
         let config = try GatewayStore.load(paths.configFile)
         let codex = config.gateway(id: "my-gateway")?.agents["codex"]
         #expect(codex?.env?["AGENTMUX_CODEX_KEY"] == "${secret:my-gateway_key}")
-        #expect(codex?.args?.contains("model_providers.my-gateway.base_url=\"https://api.example.com\"") == true)
+        #expect(codex?.args?.contains("model_providers.my-gateway.base_url=\"https://api.example.com/v1\"") == true)
         // Nothing new was written, and the flow never asked to paste a key.
         #expect(try SecretStore.load(paths.secretsFile) == ["my-gateway_key": "sk-shared-token"])
         #expect(!ui.asked.contains { $0.contains("Paste the value") })
