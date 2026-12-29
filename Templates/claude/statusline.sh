@@ -58,7 +58,7 @@ printf '%s' "$input" | jq -r --argjson now "$(date +%s)" --argjson total "$total
   | .prompt_cache as $pc
   | ($pc.warm // false) as $hot
 
-  | ((.model.display_name | model)
+  | (((.model.display_name // .model.id // "Claude") | model)
      + (if .effort.level then (" (\(.effort.level))" | dim) else "" end)) as $m
 
   | (if   $ctx >= 80 then "ctx \($ctx)%" | bad

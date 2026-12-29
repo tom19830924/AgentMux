@@ -19,6 +19,7 @@ struct LaunchPlan {
         let context = InjectionContext(
             resolver: resolver,
             agyStatusLineFile: paths.agyStatusLineFile,
+            claudeStatusLineFile: paths.claudeStatusLineFile,
             codexStatusLineFile: paths.codexStatusLineFile,
             passthroughArguments: passthroughArguments
         ) { name in

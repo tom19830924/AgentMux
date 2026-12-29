@@ -669,3 +669,167 @@ struct WizardConfigTests {
         #expect(config.env == nil)
     }
 }
+
+@Suite("Wizard: Antigravity login", .serialized)
+struct AgyLoginTests {
+    private struct AgyReport: Decodable {
+        let argv: [String]
+        let env: [String: String]
+        let settings: [String: String]?
+    }
+
+    @Test("am init sets up official google login for agy and launches with empty modelProvider")
+    func officialLoginInitAndLaunch() throws {
+        let paths = ProjectPaths(root: try scratchDirectory())
+        let ui = ScriptedPrompter(["Use official login", "agy"])
+
+        #expect(try initCommand(paths: paths, prompter: ui) == 0)
+        #expect(ui.asked == ["Which gateway?", "Which agent?"])
+
+        let config = try GatewayStore.load(paths.configFile)
+        let gateway = try #require(config.gateway(id: "google"))
+        #expect(gateway.agents["agy"] == AgentConfig(
+            settings: ["modelProvider": ""],
+            args: ["--no-server"],
+            env: [
+                "AGY_LLM_GATEWAY_URL": "",
+                "AGY_LLM_GATEWAY_API_KEY": "",
+            ]
+        ))
+
+        let preview = try runAm(["-g", "google", "--dry-run", "agy", "--continue"], in: paths.root)
+        #expect(preview.status == 0)
+        #expect(preview.stdout.contains("--settings (passed inline; no file is written):"))
+        #expect(preview.stdout.contains("\"modelProvider\" : \"\""))
+        #expect(preview.stdout.contains("AGY_LLM_GATEWAY_URL ="))
+        #expect(preview.stdout.contains("--no-server --continue"))
+        #expect(preview.stdout.contains("Nothing was started."))
+
+        let launch = try runAm(
+            ["-g", "google", "agy", "--continue", "--model", "neon"],
+            in: paths.root,
+            env: [
+                "AGY_LLM_GATEWAY_URL": "https://inherited.example.com",
+                "AGY_LLM_GATEWAY_API_KEY": "sk-inherited",
+            ]
+        )
+        #expect(launch.status == 0)
+        let report = try JSONDecoder().decode(AgyReport.self, from: Data(launch.stdout.utf8))
+        #expect(report.argv.first == "--settings")
+        #expect(report.settings == ["modelProvider": ""])
+        #expect(report.env["AGY_LLM_GATEWAY_URL"] == "")
+        #expect(report.env["AGY_LLM_GATEWAY_API_KEY"] == "")
+        #expect(Array(report.argv.dropFirst(2)) == ["--no-server", "--continue", "--model", "neon"])
+        #expect(LaunchState.load(paths.stateFile).lastGateway?["agy"] == "google")
+    }
+
+    @Test("am add sets up a third-party gateway for agy with base URL and API key in env only")
+    func thirdPartyGatewayAddAndLaunch() throws {
+        let paths = ProjectPaths(root: try scratchDirectory())
+        let key = "sk-agy-fixture-secret-value"
+        let ui = ScriptedPrompter([
+            "Add a new gateway",
+            "proxy-gw",
+            "https://gemini-proxy.example.com",
+            "Enter a new key",
+            "proxy-gw_key",
+            key,
+            "agy",
+        ])
+
+        #expect(try initCommand(paths: paths, prompter: ui) == 0)
+
+        let config = try GatewayStore.load(paths.configFile)
+        let agy = try #require(config.gateway(id: "proxy-gw")?.agents["agy"])
+        #expect(agy.settings == ["modelProvider": ""])
+        #expect(agy.args == ["--no-server"])
+        #expect(agy.env == [
+            "AGY_LLM_GATEWAY_URL": "https://gemini-proxy.example.com",
+            "AGY_LLM_GATEWAY_API_KEY": "${secret:proxy-gw_key}",
+        ])
+
+        let preview = try runAm(["-g", "proxy-gw", "--dry-run", "agy", "-p", "hello"], in: paths.root)
+        #expect(preview.status == 0)
+        #expect(preview.stdout.contains("AGY_LLM_GATEWAY_URL = https://gemini-proxy.example.com"))
+        #expect(preview.stdout.contains("AGY_LLM_GATEWAY_API_KEY = \(SecretResolver.mask(value: key)) (secret:proxy-gw_key)"))
+        #expect(preview.stdout.contains("\"modelProvider\" : \"\""))
+        #expect(preview.stdout.contains("--no-server -p hello"))
+        #expect(!preview.stdout.contains(key))
+
+        let launch = try runAm(["-g", "proxy-gw", "agy", "-p", "hello"], in: paths.root)
+        #expect(launch.status == 0)
+        let report = try JSONDecoder().decode(AgyReport.self, from: Data(launch.stdout.utf8))
+        #expect(report.argv.first == "--settings")
+        #expect(report.settings == ["modelProvider": ""])
+        #expect(Array(report.argv.dropFirst(2)) == ["--no-server", "-p", "hello"])
+        #expect(report.env["AGY_LLM_GATEWAY_URL"] == "https://gemini-proxy.example.com")
+        #expect(report.env["AGY_LLM_GATEWAY_API_KEY"] == key)
+        #expect(!report.argv.joined(separator: " ").contains(key))
+    }
+
+    @Test("Keyless third-party gateway for agy sets gateway URL and clears any inherited API key")
+    func keylessThirdPartyGateway() throws {
+        let paths = ProjectPaths(root: try scratchDirectory())
+        let ui = ScriptedPrompter([
+            "Add a new gateway",
+            "local-gw",
+            "http://localhost:8080",
+            "No key needed",
+            "agy",
+        ])
+
+        #expect(try initCommand(paths: paths, prompter: ui) == 0)
+
+        let config = try GatewayStore.load(paths.configFile)
+        let agy = try #require(config.gateway(id: "local-gw")?.agents["agy"])
+        #expect(agy.settings == ["modelProvider": ""])
+        #expect(agy.args == ["--no-server"])
+        #expect(agy.env == [
+            "AGY_LLM_GATEWAY_URL": "http://localhost:8080",
+            "AGY_LLM_GATEWAY_API_KEY": "",
+        ])
+
+        let list = try runAm(["ls"], in: paths.root)
+        #expect(list.status == 0)
+        #expect(list.stdout.contains("agy"))
+        #expect(list.stdout.contains("no key needed"))
+
+        let launch = try runAm(
+            ["-g", "local-gw", "agy"],
+            in: paths.root,
+            env: ["AGY_LLM_GATEWAY_API_KEY": "sk-inherited"]
+        )
+        #expect(launch.status == 0)
+        let report = try JSONDecoder().decode(AgyReport.self, from: Data(launch.stdout.utf8))
+        #expect(report.env["AGY_LLM_GATEWAY_URL"] == "http://localhost:8080")
+        #expect(report.env["AGY_LLM_GATEWAY_API_KEY"] == "")
+    }
+
+    @Test("Adding agy to an existing gateway reuses its shared URL and key")
+    func addAgyToExistingGateway() throws {
+        let paths = try projectFixture(
+            gateways: GatewayFile(gateways: [
+                connectedGateway(id: "shared-gw", baseURL: "https://api.example.com", secretName: "shared_key", agents: [.claude]),
+            ]),
+            secrets: ["shared_key": "sk-shared-value"]
+        )
+        let ui = ScriptedPrompter(["shared-gw", "agy"])
+        #expect(try addCommand(paths: paths, prompter: ui) == 0)
+
+        let gateway = try #require(GatewayStore.load(paths.configFile).gateway(id: "shared-gw"))
+        #expect(gateway.agents["agy"] == AgentConfig(
+            settings: ["modelProvider": ""],
+            args: ["--no-server"],
+            env: [
+                "AGY_LLM_GATEWAY_URL": "https://api.example.com",
+                "AGY_LLM_GATEWAY_API_KEY": "${secret:shared_key}",
+            ]
+        ))
+    }
+
+    @Test("Gateway name google is reserved for official login")
+    func googleNameIsReserved() {
+        let error = GatewayInputValidation.gatewayName("google", existing: [])
+        #expect(error?.contains("reserved") == true)
+    }
+}

@@ -9,7 +9,7 @@ private func resolver(_ secrets: [String: String] = ["my-gateway_key": TOKEN]) -
 
 private func context(_ resolver: SecretResolver) -> InjectionContext {
     InjectionContext(resolver: resolver) { name in
-        guard resolver.has(name) else { throw AgentMuxError("No secret named \"\(name)\"") }
+        _ = try resolver.value(of: name)
         return "am secret get \(name)"
     }
 }
@@ -86,6 +86,46 @@ struct ClaudeInjectionTests {
             try buildClaudeInjection(config, context(resolver()))
         }
     }
+
+    @Test("An existing project status line script adds statusLine even when config.settings is empty")
+    func projectStatusLineScriptIsInjected() throws {
+        let root = try scratchDirectory()
+        let scriptPath = (root as NSString).appendingPathComponent(".agentmux/claude/statusline.sh")
+        try FileManager.default.createDirectory(
+            atPath: (scriptPath as NSString).deletingLastPathComponent,
+            withIntermediateDirectories: true
+        )
+        try Data("#!/usr/bin/env bash\necho ok\n".utf8).write(to: URL(fileURLWithPath: scriptPath))
+
+        var injectionContext = context(resolver())
+        injectionContext.claudeStatusLineFile = scriptPath
+        let injection = try buildClaudeInjection(AgentConfig(), injectionContext)
+
+        #expect(injection.args.first == "--settings")
+        let payload = try #require(JSONSerialization.jsonObject(
+            with: Data(injection.args[1].utf8)) as? [String: Any])
+        let statusLine = try #require(payload["statusLine"] as? [String: Any])
+        #expect(statusLine["type"] as? String == "command")
+        #expect(statusLine["command"] as? String == shellQuote(scriptPath))
+        #expect(statusLine["refreshInterval"] as? Int == 10)
+        #expect(statusLine["padding"] as? Int == 0)
+    }
+
+    @Test("A status line path containing a resolved secret is refused inside Claude injection")
+    func rejectsSecretInStatusLinePath() throws {
+        let root = URL(fileURLWithPath: try scratchDirectory()).appendingPathComponent(TOKEN)
+        let script = root.appendingPathComponent(".agentmux/claude/statusline.sh")
+        try FileManager.default.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/bash\nexit 0\n".utf8).write(to: script)
+
+        let config = AgentConfig(settings: ["ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}"])
+        var injectionContext = context(resolver())
+        injectionContext.claudeStatusLineFile = script.path
+        let error = #expect(throws: AgentMuxError.self) {
+            _ = try buildClaudeInjection(config, injectionContext)
+        }
+        #expect(error?.message.contains("command line") == true)
+    }
 }
 
 @Suite("Codex injection")
@@ -118,7 +158,7 @@ struct CodexInjectionTests {
     @Test("A status line path containing a resolved secret is refused inside Codex injection")
     func rejectsSecretInStatusLinePath() throws {
         let root = URL(fileURLWithPath: try scratchDirectory()).appendingPathComponent(TOKEN)
-        let script = root.appendingPathComponent(".codex/statusline.sh")
+        let script = root.appendingPathComponent(".agentmux/codex/statusline.sh")
         try FileManager.default.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/bin/bash\nexit 0\n".utf8).write(to: script)
 
@@ -178,7 +218,7 @@ struct AgyInjectionTests {
     @Test("An existing project status line script adds statusLine even when config.settings is empty")
     func projectStatusLineScriptIsInjected() throws {
         let root = try scratchDirectory()
-        let scriptPath = (root as NSString).appendingPathComponent(".agents/statusline.sh")
+        let scriptPath = (root as NSString).appendingPathComponent(".agentmux/agy/statusline.sh")
         try FileManager.default.createDirectory(
             atPath: (scriptPath as NSString).deletingLastPathComponent,
             withIntermediateDirectories: true
@@ -211,6 +251,24 @@ struct AgyInjectionTests {
         }
         #expect(error?.message.contains("command line") == true)
         #expect(secrets.disclosed.isEmpty)
+    }
+
+    @Test("Secret references inside agy settings are refused before expanding via CLI dry-run")
+    func rejectsSecretInAgySettingsViaCLI() throws {
+        let paths = try projectFixture(
+            gateways: GatewayFile(gateways: [
+                Gateway(id: "leaky", label: nil, agents: [
+                    "agy": AgentConfig(settings: ["modelProvider": "${secret:alpha_key}"]),
+                ]),
+            ]),
+            secrets: ["alpha_key": "sk-must-not-leak"]
+        )
+
+        let run = try runAm(["-g", "leaky", "--dry-run", "agy"], in: paths.root)
+        #expect(run.status == 1)
+        #expect(run.stderr.contains("command line"))
+        #expect(!run.stderr.contains("sk-must-not-leak"))
+        #expect(run.stdout.isEmpty)
     }
 }
 

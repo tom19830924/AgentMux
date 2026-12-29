@@ -7,7 +7,21 @@ let package = Package(
     targets: [
         // No external dependencies: configuration is JSON (Codable), argument
         // parsing and the interactive menu are written here.
-        .executableTarget(name: "am", path: "Sources/am"),
+        .executableTarget(
+            name: "am",
+            path: "Sources/am",
+            plugins: [.plugin(name: "EmbedStatusLineTemplates")]
+        ),
+        .executableTarget(
+            name: "EmbedStatusLineTemplatesTool",
+            path: "Tools/EmbedStatusLineTemplatesTool"
+        ),
+        .plugin(
+            name: "EmbedStatusLineTemplates",
+            capability: .buildTool(),
+            dependencies: ["EmbedStatusLineTemplatesTool"],
+            path: "Plugins/EmbedStatusLineTemplates"
+        ),
         .testTarget(name: "amTests", dependencies: ["am"], path: "Tests/amTests"),
     ]
 )

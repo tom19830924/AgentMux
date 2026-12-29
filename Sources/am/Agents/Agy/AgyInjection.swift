@@ -32,7 +32,12 @@ func buildAgyInjection(_ config: AgentConfig, _ context: InjectionContext) throw
         }
     }
 
+    let env = try context.resolver.resolve(config.env)
+
     if let statusLineFile = context.agyStatusLineFile, ProjectFile.isRegularFile(atPath: statusLineFile) {
+        guard !context.resolver.containsSecret(statusLineFile) else {
+            throw AgentMuxError.keyOnCommandLine
+        }
         payload["statusLine"] = [
             "type": "command",
             "command": shellQuote(statusLineFile),
@@ -53,6 +58,6 @@ func buildAgyInjection(_ config: AgentConfig, _ context: InjectionContext) throw
     return Injection(
         configuredArguments: args,
         inlineSettings: inlineSettings,
-        env: try context.resolver.resolve(config.env)
+        env: env
     )
 }
