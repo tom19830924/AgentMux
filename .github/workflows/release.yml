@@ -22,7 +22,7 @@ env:
 
 jobs:
   release:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -50,19 +50,22 @@ jobs:
             || { echo "::error::the version was never written into Version.swift"; exit 1; }
           echo "wrote $VERSION"
 
-      - name: Build the universal binary
-        run: swift build -c release --arch arm64 --arch x86_64
+      - name: Build the Apple Silicon binary
+        run: swift build -c release
 
       - name: Package
         id: pkg
         run: |
-          BINDIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
-          NAME="am-${{ steps.ver.outputs.version }}-macos-universal.tar.gz"
+          BINDIR="$(swift build -c release --show-bin-path)"
+          NAME="am-${{ steps.ver.outputs.version }}-macos-arm64.tar.gz"
           mkdir -p dist
           tar czf "dist/$NAME" -C "$BINDIR" am
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "sha=$(shasum -a 256 "dist/$NAME" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           lipo -info "$BINDIR/am"
+          ARCHS="$(lipo -archs "$BINDIR/am")"
+          [ "$ARCHS" = "arm64" ] \
+            || { echo "::error::expected arm64 binary, got $ARCHS"; exit 1; }
           # The binary itself is the last word: what it reports is what the
           # user will see, whatever happened earlier in the workflow.
           REPORTED="$("$BINDIR/am" --version)"
@@ -118,6 +121,7 @@ jobs:
             version "${{ steps.ver.outputs.version }}"
 
             depends_on macos: :ventura
+            depends_on arch: :arm64
 
             def install
               bin.install "am"
