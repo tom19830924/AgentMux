@@ -130,7 +130,7 @@ struct ClaudeStatusLineTests {
         let afterPreview = try runAm(["-g", gatewayID, "--dry-run", "claude"], in: nested)
         #expect(afterPreview.status == 0)
         #expect(afterPreview.stdout.contains("\"statusLine\""))
-        #expect(afterPreview.stdout.contains(shellQuote(resolvedScriptPath)))
+        #expect(afterPreview.stdout.contains(ShellCommand.quote(resolvedScriptPath)))
         #expect(!afterPreview.stdout.contains("sk-fixture-secret"))
 
         let launch = try runAm(["-g", gatewayID, "claude"], in: nested)
@@ -139,7 +139,7 @@ struct ClaudeStatusLineTests {
         #expect(report.argv.first == "--settings")
         #expect(report.settings?.statusLine == .init(
             type: "command",
-            command: shellQuote(resolvedScriptPath),
+            command: ShellCommand.quote(resolvedScriptPath),
             refreshInterval: 10,
             padding: 0
         ))
@@ -315,7 +315,7 @@ struct AgyStatusLineTests {
         let afterPreview = try runAm(["-g", gatewayID, "--dry-run", "agy"], in: nested)
         #expect(afterPreview.status == 0)
         #expect(afterPreview.stdout.contains("\"statusLine\""))
-        #expect(afterPreview.stdout.contains(shellQuote(resolvedScriptPath)))
+        #expect(afterPreview.stdout.contains(ShellCommand.quote(resolvedScriptPath)))
 
         let launch = try runAm(["-g", gatewayID, "agy"], in: nested)
         #expect(launch.status == 0)
@@ -324,7 +324,7 @@ struct AgyStatusLineTests {
         #expect(report.settings?.modelProvider == "")
         #expect(report.settings?.statusLine == .init(
             type: "command",
-            command: shellQuote(resolvedScriptPath),
+            command: ShellCommand.quote(resolvedScriptPath),
             enabled: true
         ))
 

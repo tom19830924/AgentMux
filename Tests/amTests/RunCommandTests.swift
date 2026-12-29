@@ -149,7 +149,7 @@ struct RunCommandGuardTests {
         let paths = try projectFixture(gateways: GatewayFile(gateways: [
             Gateway(id: "alpha", label: nil, agents: [agent.id: config]),
         ]), secrets: ["ref": key])
-        LaunchState.remember(gateway: "previous", for: agent, in: paths.stateFile)
+        LaunchStateStore.remember(gateway: "previous", for: agent, in: paths.stateFile)
         let stateFile = URL(fileURLWithPath: paths.stateFile)
         let previousState = try Data(contentsOf: stateFile)
         let passthrough = agent == .codex ? ["resume", "abc"] : ["--resume", "abc"]
@@ -184,7 +184,7 @@ struct RunCommandGuardTests {
             #expect(argv == injectedArguments + passthrough)
             #expect(preview.stdout.contains("\(fakeAgentPath) \(argv.joined(separator: " "))"))
         }
-        #expect(LaunchState.load(paths.stateFile).lastGateway?[agent.id] == "alpha")
+        #expect(LaunchStateStore.load(paths.stateFile).lastGateway?[agent.id] == "alpha")
     }
 
     @Test("User-supplied settings flags remain in their original position, even without a following value",
@@ -281,7 +281,7 @@ struct RunCommandGuardTests {
             officialGateway(.codex),
             Gateway(id: "beta", label: nil, agents: ["claude": AgentConfig(settings: [:])]),
         ]))
-        LaunchState.remember(gateway: last, for: .claude, in: paths.stateFile)
+        LaunchStateStore.remember(gateway: last, for: .claude, in: paths.stateFile)
 
         let session = try TerminalSession(["--dry-run", "claude"], in: paths.root)
         try session.wait(for: "Choose a gateway")

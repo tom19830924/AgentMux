@@ -31,7 +31,7 @@ struct SecretCatalog {
                 let values = Array((agentConfig.settings ?? [:]).values)
                     + Array((agentConfig.env ?? [:]).values)
                     + (agentConfig.args ?? [])
-                for name in values.flatMap(secretReferences(in:)) {
+                for name in values.flatMap(SecretReference.names(in:)) {
                     usagesByName[name, default: []].insert(usage)
                 }
             }

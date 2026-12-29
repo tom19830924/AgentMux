@@ -1,9 +1,6 @@
 import Foundation
 
-/// Remembers the last gateway chosen per agent, so the menu can preselect it.
-struct LaunchState: Codable {
-    var lastGateway: [String: String]?
-
+enum LaunchStateStore {
     static func load(_ file: String) -> LaunchState {
         guard let data = FileManager.default.contents(atPath: file),
               let state = try? JSONDecoder().decode(LaunchState.self, from: data)
