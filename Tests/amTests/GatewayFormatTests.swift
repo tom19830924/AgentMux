@@ -324,4 +324,40 @@ struct GatewayFormatTests {
         #expect(throws: AgentMuxError.self) { try GatewayStore.load(paths.configFile) }
         #expect(try Data(contentsOf: file) == original)
     }
+
+    // MARK: - Codex responses base URL normalization
+
+    private func codexBaseURL(_ raw: String) throws -> String {
+        let args = buildCodexConfig(.custom(gatewayID: "clawbaby", baseURL: raw, secretName: "k")).args ?? []
+        guard let line = args.first(where: { $0.hasPrefix("model_providers.clawbaby.base_url=") }) else {
+            throw AgentMuxError("no base_url arg", hint: "\(args)")
+        }
+        return line.replacingOccurrences(of: "model_providers.clawbaby.base_url=", with: "")
+    }
+
+    @Test("Codex appends /v1 to a bare host so the responses endpoint resolves")
+    func codexAppendsV1ToBareHost() throws {
+        #expect(try codexBaseURL("https://api.clawbaby.fun") == "\"https://api.clawbaby.fun/v1\"")
+    }
+
+    @Test("Codex appends /v1 after stripping a trailing slash")
+    func codexStripsTrailingSlashBeforeAppending() throws {
+        #expect(try codexBaseURL("https://api.example.com/") == "\"https://api.example.com/v1\"")
+    }
+
+    @Test("Codex leaves an already-versioned base URL untouched")
+    func codexKeepsExistingVersionSegment() throws {
+        #expect(try codexBaseURL("https://openrouter.ai/api/v1") == "\"https://openrouter.ai/api/v1\"")
+    }
+
+    @Test("Codex does not double-append /v1 when the path ends in /v1/")
+    func codexDoesNotDoubleAppendOnTrailingV1Slash() throws {
+        #expect(try codexBaseURL("https://api.example.com/v1/") == "\"https://api.example.com/v1/\"")
+    }
+
+    @Test("Codex preserves query strings and escapes them without adding /v1 twice")
+    func codexPreservesQueryAndVersion() throws {
+        #expect(try codexBaseURL("https://api.example.com/v1/?q=hello%20world")
+                == "\"https://api.example.com/v1/?q=hello%20world\"")
+    }
 }
