@@ -53,10 +53,9 @@ $ git push origin v0.1.4
 GitHub Actions takes it from there:
 
 1. Writes the tag's version into `Sources/am/Version.swift`
-2. Runs the tests
-3. Builds the universal binary (arm64 + x86_64)
-4. Creates the GitHub Release with `am-<version>-macos-universal.tar.gz`
-5. Computes the sha256, regenerates `Formula/am.rb` in
+2. Builds the Apple Silicon binary (`arm64`)
+3. Creates the GitHub Release with `am-<version>-macos-arm64.tar.gz`
+4. Computes the sha256, regenerates `Formula/am.rb` in
    [tom19830924/homebrew-tap](https://github.com/tom19830924/homebrew-tap), and
    pushes it
 

@@ -7,7 +7,7 @@ AgentMux（`am`）讓你在同一個專案裡管理多個 API 閘道（Gateway�
 am <claude|codex|agy>   # 先選閘道，再進入對應 CLI
 ```
 
-以 Swift 開發、零第三方依賴，支援 macOS 13（Ventura）以上版本。使用前請先確認終端機能直接執行 `claude`、`codex` 或 `agy`。
+以 Swift 開發、零第三方依賴，支援 Apple Silicon 的 macOS 13（Ventura）以上版本。使用前請先確認終端機能直接執行 `claude`、`codex` 或 `agy`。
 
 ## 安裝（Homebrew）
 
@@ -136,6 +136,7 @@ am --help                  # 查看完整用法
      head "file://#{WORKTREE}", using: :git, branch: "main"
 
      depends_on macos: :ventura
+     depends_on arch: :arm64
 
      def install
        scratch = buildpath/"swift-build"
