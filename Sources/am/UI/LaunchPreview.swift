@@ -31,7 +31,7 @@ func printDryRun(_ plan: LaunchPlan) {
 private func displayArgument(_ value: String) -> String {
     let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-")
     guard !value.isEmpty, value.rangeOfCharacter(from: safe.inverted) == nil else {
-        return shellQuote(value)
+        return ShellCommand.quote(value)
     }
     return value
 }

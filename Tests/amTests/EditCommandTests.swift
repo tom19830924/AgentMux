@@ -22,7 +22,7 @@ struct EditCommandTests {
         let original = try GatewayStore.load(paths.configFile)
         let file = URL(fileURLWithPath: paths.secretsFile)
         let originalSecrets = try Data(contentsOf: file)
-        LaunchState.remember(gateway: "alpha", for: .codex, in: paths.stateFile)
+        LaunchStateStore.remember(gateway: "alpha", for: .codex, in: paths.stateFile)
         let state = URL(fileURLWithPath: paths.stateFile)
         let originalState = try Data(contentsOf: state)
         let session = try TerminalSession(["edit"], in: paths.root)

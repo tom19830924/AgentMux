@@ -223,23 +223,23 @@ struct CommandSurfaceTests {
 struct ShellQuoteTests {
     @Test("An ordinary value is single-quoted")
     func plainValue() {
-        #expect(shellQuote("abc") == "'abc'")
+        #expect(ShellCommand.quote("abc") == "'abc'")
     }
 
     @Test("Spaces do not split the argument")
     func spaces() {
-        #expect(shellQuote("/path/with space/am") == "'/path/with space/am'")
+        #expect(ShellCommand.quote("/path/with space/am") == "'/path/with space/am'")
     }
 
     @Test("A single quote is escaped")
     func singleQuote() {
-        let quoted = shellQuote("it's")
+        let quoted = ShellCommand.quote("it's")
         #expect(quoted == "'it'\\''s'")
     }
 
     @Test("The helper command carries the name, not the key")
     func helperMentionsOnlyTheName() {
-        let command = secretHelperCommand(secretsFile: "/tmp/s.json", name: "alpha_key")
+        let command = ShellCommand.secretHelper(secretsFile: "/tmp/s.json", name: "alpha_key")
         #expect(command.contains("alpha_key"))
         #expect(command.contains("secret"))
         #expect(command.contains("/tmp/s.json"))

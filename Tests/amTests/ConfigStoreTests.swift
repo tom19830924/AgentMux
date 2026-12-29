@@ -78,10 +78,10 @@ struct LaunchStateTests {
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent("am-state-\(UUID().uuidString).json").path
 
-        LaunchState.remember(gateway: "alpha", for: .claude, in: file)
-        LaunchState.remember(gateway: "beta", for: .codex, in: file)
+        LaunchStateStore.remember(gateway: "alpha", for: .claude, in: file)
+        LaunchStateStore.remember(gateway: "beta", for: .codex, in: file)
 
-        let state = LaunchState.load(file)
+        let state = LaunchStateStore.load(file)
         #expect(state.lastGateway?["claude"] == "alpha")
         #expect(state.lastGateway?["codex"] == "beta")
     }
@@ -90,16 +90,16 @@ struct LaunchStateTests {
     func overwritesTheSameAgent() throws {
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent("am-state-\(UUID().uuidString).json").path
-        LaunchState.remember(gateway: "alpha", for: .claude, in: file)
-        LaunchState.remember(gateway: "gamma", for: .claude, in: file)
-        #expect(LaunchState.load(file).lastGateway?["claude"] == "gamma")
+        LaunchStateStore.remember(gateway: "alpha", for: .claude, in: file)
+        LaunchStateStore.remember(gateway: "gamma", for: .claude, in: file)
+        #expect(LaunchStateStore.load(file).lastGateway?["claude"] == "gamma")
     }
 
     /// Remembering is a convenience, never a reason to fail a launch.
     @Test("A write that fails never fails the launch")
     func writeFailureIsSwallowed() {
-        LaunchState.remember(gateway: "alpha", for: .claude, in: "/no/such/directory/state.json")
-        #expect(LaunchState.load("/no/such/directory/state.json").lastGateway == nil)
+        LaunchStateStore.remember(gateway: "alpha", for: .claude, in: "/no/such/directory/state.json")
+        #expect(LaunchStateStore.load("/no/such/directory/state.json").lastGateway == nil)
     }
 
     @Test("A corrupt file reads as no memory at all")
@@ -107,7 +107,7 @@ struct LaunchStateTests {
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent("am-state-\(UUID().uuidString).json").path
         try "{ not json".write(toFile: file, atomically: true, encoding: .utf8)
-        #expect(LaunchState.load(file).lastGateway == nil)
+        #expect(LaunchStateStore.load(file).lastGateway == nil)
     }
 }
 

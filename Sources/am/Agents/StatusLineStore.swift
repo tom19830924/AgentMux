@@ -1,26 +1,22 @@
 import Darwin
 import Foundation
 
-enum StatusLineInstallOutcome: Equatable {
-    case created(String)
-    case alreadyExists(String)
-}
-
 /// Manages per-project status line scripts under `.agentmux/<agent>/statusline.sh`.
 enum StatusLineStore {
+    enum InstallOutcome: Equatable {
+        case created(String)
+        case alreadyExists(String)
+    }
+
     static let supportedAgents: [Agent] = Agent.allCases
 
     static func templateData(for agent: Agent) -> Data {
-        switch agent {
-        case .agy: BuiltinStatusLineTemplates.agy
-        case .claude: BuiltinStatusLineTemplates.claude
-        case .codex: BuiltinStatusLineTemplates.codex
-        }
+        agent.statusLineTemplate
     }
 
     /// Writes the built-in status line script to `.agentmux/<agent>/statusline.sh`
     /// if absent. Existing files are never overwritten.
-    static func install(for agent: Agent, in paths: ProjectPaths) throws -> StatusLineInstallOutcome {
+    static func install(for agent: Agent, in paths: ProjectPaths) throws -> InstallOutcome {
         let template = templateData(for: agent)
         let targetFile = paths.statusLineFile(for: agent)
 

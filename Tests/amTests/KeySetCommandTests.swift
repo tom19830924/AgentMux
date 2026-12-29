@@ -20,7 +20,7 @@ struct KeySetCommandTests {
         let paths = try project()
         let gatewayFile = URL(fileURLWithPath: paths.configFile)
         let originalGateways = try Data(contentsOf: gatewayFile)
-        LaunchState.remember(gateway: "alpha", for: .claude, in: paths.stateFile)
+        LaunchStateStore.remember(gateway: "alpha", for: .claude, in: paths.stateFile)
         let stateFile = URL(fileURLWithPath: paths.stateFile)
         let originalState = try Data(contentsOf: stateFile)
         let session = try TerminalSession(named ? ["key", "set", "shared"] : ["key", "set"], in: paths.root)

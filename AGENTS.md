@@ -1,6 +1,6 @@
 # AgentMux 開發規範
 
-AgentMux（`am`）是以 Swift 開發的 macOS CLI。這份規範適用於整個專案，供 Codex 與 Claude Code 共用。建置環境和發布流程見 [CONTRIBUTING.md](CONTRIBUTING.md)。
+AgentMux（`am`）是以 Swift 開發的 macOS CLI，為 Claude Code（`claude`）、Codex CLI（`codex`）與 Antigravity CLI（`agy`）管理專案級 API 閘道。這份規範適用於整個專案，供各 AI Coding Agent 共用（`CLAUDE.md` 亦引用本檔）。建置環境和發布流程見 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 開始工作前
 
@@ -45,18 +45,44 @@ swift test                      # 完整測試，與 CI 相同
 swift build -c release          # 需要驗證正式版建置時使用
 ```
 
-## 程式碼設計
+## 架構與程式碼設計
 
-- 優先使用 Swift 原生功能，維持零第三方依賴。程式碼命名、註解和 CLI 訊息沿用英文。
-- 每個元件保持單一職責。讓 Commands 協調流程，讓業務邏輯可以獨立測試。各 Agent 的專屬規則放在 `Sources/am/Agents/` 下對應的目錄。
-- 用型別表達有效狀態，避免不必要的強制解包與強制轉型。保持實作簡單，重複的規則集中維護，等有實際需求再引入抽象。
-- 維持既有 CLI 用法與設定檔格式的向後相容性。變更參數解析時，測試 Agent 名稱之後的參數轉交行為。
+### 1. 檔案與型別一對一
+
+- **一檔一主要型別**：每個 `.swift` 檔只定義一個與檔名完全對應的公開／內部型別（`struct`、`enum`、`protocol` 或 `class`）。
+- **私有輔助型別例外**：僅在該檔案內部使用的輔助型別可放在同一檔案，但必須標記為 `private` 或 `fileprivate`（或收斂為主要型別的巢狀型別）。
+- **禁止同名檔案**：SwiftPM 同一 Target 內不允許不同目錄出現相同檔名，命名型別與檔案時須具備明確語意，避免跨目錄撞名。
+
+### 2. 目錄分層與 SOLID 原則
+
+遵守 SOLID 原則，嚴格劃分各層職責（單一職責 SRP、開放封閉 OCP、依賴反轉 DIP）：
+
+| 目錄 | 職責 | 規範與限制 |
+| --- | --- | --- |
+| `Sources/am/Model/` | 純資料結構 | 只放純值型別（Value Types、`Codable`、`Equatable`），**禁止**包含檔案 I/O、環境變數讀取、網路請求或帶狀態的服務物件 |
+| `Sources/am/Config/` | 設定與金鑰存取 | 專案路徑探索（`ProjectPaths`）、檔案原子讀寫與權限控管（`*Store`、`ProjectFile`）、金鑰解析與遮蔽（`SecretResolver`） |
+| `Sources/am/Agents/` | Agent 抽象與組裝 | 定義抽象 Agent 契約與共通啟動流程（`LaunchPlan`、`StatusLineStore`、`Exec`）；`Agy/`、`Claude/`、`Codex/` 子目錄各自實作該 CLI 專屬轉換 |
+| `Sources/am/UI/` | 終端機互動介面 | 原始終端機控制、選單、遮蔽輸入，並透過 `Prompter` protocol 抽象化，讓業務流程不依賴真實終端機 |
+| `Sources/am/Commands/` | CLI 指令協調 | 解析子指令並串接 `UI`、`Config` 與 `Agents`，本身不承載底層資料轉換或格式細節 |
+| `Templates/` & `Plugins/` | 內建腳本與嵌入 | `Templates/<agent>/statusline.sh` 於編譯期由 `EmbedStatusLineTemplates` Build Plugin 以 Base64 嵌入；只改模板檔，勿手改產物 |
+
+### 3. 合成優於繼承（Composition over Inheritance）
+
+- **以合成取代繼承**：優先使用 `struct`、`enum`、`protocol` 與小型元件組合，避免使用類別繼承（Class Inheritance）。
+- **抽出共通組裝、隔離個別差異**：例如「Agent」是抽象概念，`agy`、`claude`、`codex` 才是具體實作。共通的閘道連線驗證、金鑰展開與命令列防洩檢查、專案狀態列腳本偵測、預覽遮蔽與 `execvp` 程序交接，一律在共用層組裝完成後注入；各具體 Agent 只負責將共通設定映射為自己的 CLI 旗標、`--settings` JSON 或環境變數。新增 Agent 時應透過符合契約的組裝擴充，而非在各層複製流程。
+
+### 4. Swift 實作與演進方針
+
+- **零第三方依賴**：優先使用 Swift 原生標準庫與 Foundation。程式碼命名、註解和 CLI 訊息沿用英文。
+- **型別安全**：用型別表達有效狀態，避免強制解包（`!`）與強制轉型（`as!`）。
+- **不保留歷史相容包袱**：專案演進以當前設計的清晰度為準，不保留舊設定格式、舊路徑 fallback 或 `V2` 等版本後綴；變更格式或行為時直接移除舊包袱，並同步更新測試與 `README.md`。
+- **CLI 參數轉交契約**：變更參數解析時，必須確保「Agent 名稱之後的所有參數」原樣轉交（passthrough）給目標 Agent CLI，不被 `am` 攔截或改寫。
 
 ## 資料與金鑰安全
 
 - 使用暫存目錄、假金鑰和 `Tests/Fixtures/fake-agent.sh`。測試不得啟動真實 Agent，或修改使用者的專案設定與憑證。
-- API 金鑰值不得出現在命令列參數、日誌、錯誤訊息、預覽或測試報告中。`secrets.json` 的檔案權限維持 `0600`。
-- 區分檔案不存在、無法讀取與格式錯誤。只有確認檔案不存在時才套用新檔預設值。讀取或解析失敗時，不得覆蓋原檔。
+- API 金鑰值不得出現在命令列參數、日誌、錯誤訊息、預覽或測試報告中（包含狀態列腳本路徑與使用者傳入的 passthrough 參數皆須經 `SecretResolver` 防洩檢查）。`secrets.json` 與 `state.json` 的檔案權限維持 `0600`。
+- 區分檔案不存在、無法讀取與格式錯誤。只有確認檔案不存在時才套用新檔預設值（如 `am init` 或 `am statusline <agent>` 遇既有普通檔皆不得覆蓋）。讀取或解析失敗時，不得覆蓋原檔。
 - 優先使用原子寫入。跨檔案更新須設計並測試部分寫入失敗時的復原流程。
 
 ## 程式碼變更完成前

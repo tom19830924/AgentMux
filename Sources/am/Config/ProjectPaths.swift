@@ -8,12 +8,6 @@ struct ProjectPaths {
     let legacyYAMLFile: String
     let secretsFile: String
     let stateFile: String
-    /// Optional per-project status line script for Antigravity CLI.
-    var agyStatusLineFile: String { statusLineFile(for: .agy) }
-    /// Optional per-project status line script for Claude Code.
-    var claudeStatusLineFile: String { statusLineFile(for: .claude) }
-    /// Optional per-project status line MCP provider for Codex CLI.
-    var codexStatusLineFile: String { statusLineFile(for: .codex) }
 
     static let directoryName = ".agentmux"
 

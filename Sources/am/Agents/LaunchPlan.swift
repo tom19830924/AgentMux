@@ -18,15 +18,13 @@ struct LaunchPlan {
         let resolver = try SecretResolver(file: paths.secretsFile)
         let context = InjectionContext(
             resolver: resolver,
-            agyStatusLineFile: paths.agyStatusLineFile,
-            claudeStatusLineFile: paths.claudeStatusLineFile,
-            codexStatusLineFile: paths.codexStatusLineFile,
+            statusLineFile: paths.statusLineFile(for: agent),
             passthroughArguments: passthroughArguments
         ) { name in
             // Validate and record the secret so argv/passthrough leak detection
             // protects apiKeyHelper-backed launches the same way as env-backed ones.
             _ = try resolver.value(of: name)
-            return secretHelperCommand(secretsFile: paths.secretsFile, name: name)
+            return ShellCommand.secretHelper(secretsFile: paths.secretsFile, name: name)
         }
 
         let injection = try agent.build(config, context)
@@ -42,6 +40,6 @@ struct LaunchPlan {
     }
 
     func execute() throws -> Never {
-        try execAgent(command: command, args: arguments, env: injection.env)
+        try Exec.replaceProcess(command: command, args: arguments, env: injection.env)
     }
 }

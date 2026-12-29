@@ -21,7 +21,7 @@ struct DeleteCommandTests {
         let secrets = URL(fileURLWithPath: paths.secretsFile)
         let originalSecrets = Data(#"{ "shared" : "fixture", "exclusive" : "another" }"#.utf8)
         try originalSecrets.write(to: secrets)
-        LaunchState.remember(gateway: "remove", for: .claude, in: paths.stateFile)
+        LaunchStateStore.remember(gateway: "remove", for: .claude, in: paths.stateFile)
         let state = URL(fileURLWithPath: paths.stateFile)
         let originalState = try Data(contentsOf: state)
         let local = URL(fileURLWithPath: (paths.root as NSString).appendingPathComponent(".claude/settings.local.json"))

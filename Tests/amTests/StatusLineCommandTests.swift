@@ -56,14 +56,14 @@ struct StatusLineCommandTests {
         let afterPreview = try runAm(["-g", "google", "--dry-run", "agy"], in: nested.path)
         #expect(afterPreview.status == 0)
         #expect(afterPreview.stdout.contains("\"statusLine\""))
-        #expect(afterPreview.stdout.contains(shellQuote(resolvedPath)))
+        #expect(afterPreview.stdout.contains(ShellCommand.quote(resolvedPath)))
 
         let launch = try runAm(["-g", "google", "agy"], in: nested.path)
         #expect(launch.status == 0)
         let report = try JSONDecoder().decode(AgyLaunchReport.self, from: Data(launch.stdout.utf8))
         #expect(report.settings?.statusLine == .init(
             type: "command",
-            command: shellQuote(resolvedPath),
+            command: ShellCommand.quote(resolvedPath),
             enabled: true
         ))
     }
@@ -139,14 +139,14 @@ struct StatusLineCommandTests {
         let afterPreview = try runAm(["-g", "anthropic", "--dry-run", "claude"], in: nested.path)
         #expect(afterPreview.status == 0)
         #expect(afterPreview.stdout.contains("\"statusLine\""))
-        #expect(afterPreview.stdout.contains(shellQuote(resolvedPath)))
+        #expect(afterPreview.stdout.contains(ShellCommand.quote(resolvedPath)))
 
         let launch = try runAm(["-g", "anthropic", "claude"], in: nested.path)
         #expect(launch.status == 0)
         let report = try JSONDecoder().decode(ClaudeLaunchReport.self, from: Data(launch.stdout.utf8))
         #expect(report.settings?.statusLine == .init(
             type: "command",
-            command: shellQuote(resolvedPath),
+            command: ShellCommand.quote(resolvedPath),
             refreshInterval: 10,
             padding: 0
         ))

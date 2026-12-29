@@ -605,7 +605,7 @@ struct SharedKeyTests {
 struct WizardConfigTests {
     @Test("A custom Claude endpoint references the key, never inlines it")
     func claudeCustom() {
-        let config = buildAgentConfig(for: .claude, login: .custom(
+        let config = Agent.claude.buildConfig(for: .custom(
             gatewayID: "my-gateway",
             baseURL: "https://api.example.com", secretName: "my-gateway_key"
         ))
@@ -614,7 +614,7 @@ struct WizardConfigTests {
 
     @Test("A custom Codex endpoint takes its key through env_key")
     func codexCustom() {
-        let config = buildAgentConfig(for: .codex, login: .custom(
+        let config = Agent.codex.buildConfig(for: .custom(
             gatewayID: "my-gateway",
             baseURL: "https://api.example.com/v1", secretName: "my-gateway_key"
         ))
@@ -628,7 +628,7 @@ struct WizardConfigTests {
 
     @Test("A keyless custom Codex endpoint uses responses")
     func codexWireAPI() {
-        let config = buildAgentConfig(for: .codex, login: .custom(
+        let config = Agent.codex.buildConfig(for: .custom(
             gatewayID: "my-gateway",
             baseURL: "https://api.example.com/v1", secretName: nil
         ))
@@ -641,7 +641,7 @@ struct WizardConfigTests {
     /// had picked, which is the one thing it is there to tell them.
     @Test("The provider id is the gateway name, so /status can tell them apart")
     func providerIdIsTheGatewayName() {
-        let config = buildAgentConfig(for: .codex, login: .custom(
+        let config = Agent.codex.buildConfig(for: .custom(
             gatewayID: "mixroute",
             baseURL: "https://api.example.com/v1", secretName: "mixroute_key"
         ))
@@ -653,7 +653,7 @@ struct WizardConfigTests {
 
     @Test("A different gateway name gives a different provider id")
     func anotherGatewayGetsItsOwnId() {
-        let config = buildAgentConfig(for: .codex, login: .custom(
+        let config = Agent.codex.buildConfig(for: .custom(
             gatewayID: "openrouter",
             baseURL: "https://openrouter.ai/api/v1", secretName: "openrouter_key"
         ))
@@ -664,7 +664,7 @@ struct WizardConfigTests {
 
     @Test("Official Codex goes back to the built-in provider, with no env")
     func codexOfficial() {
-        let config = buildAgentConfig(for: .codex, login: .official)
+        let config = Agent.codex.buildConfig(for: .official)
         #expect(config.args == ["-c", "model_provider=\"openai\""])
         #expect(config.env == nil)
     }
@@ -720,7 +720,7 @@ struct AgyLoginTests {
         #expect(report.env["AGY_LLM_GATEWAY_URL"] == "")
         #expect(report.env["AGY_LLM_GATEWAY_API_KEY"] == "")
         #expect(Array(report.argv.dropFirst(2)) == ["--no-server", "--continue", "--model", "neon"])
-        #expect(LaunchState.load(paths.stateFile).lastGateway?["agy"] == "google")
+        #expect(LaunchStateStore.load(paths.stateFile).lastGateway?["agy"] == "google")
     }
 
     @Test("am add sets up a third-party gateway for agy with base URL and API key in env only")

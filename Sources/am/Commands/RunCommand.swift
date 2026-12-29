@@ -34,7 +34,7 @@ func runCommand(agentId: String, options: RunOptions, prompter: Prompter) throws
         return 0
     }
 
-    LaunchState.remember(gateway: gateway.id, for: agent, in: paths.stateFile)
+    LaunchStateStore.remember(gateway: gateway.id, for: agent, in: paths.stateFile)
     try plan.execute()
 }
 
@@ -53,6 +53,6 @@ private func chooseGateway(
         )
     }
 
-    let last = LaunchState.load(paths.stateFile).lastGateway?[agent.id]
+    let last = LaunchStateStore.load(paths.stateFile).lastGateway?[agent.id]
     return try picker.select("Choose a gateway for \(agent.displayName)", initial: last, ui: prompter)
 }

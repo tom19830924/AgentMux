@@ -24,7 +24,7 @@ struct ClaudeInjectionTests {
             "ANTHROPIC_BASE_URL": "https://api.example.com",
             "ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}",
         ])
-        let injection = try buildClaudeInjection(config, context(resolver()))
+        let injection = try Agent.claude.build(config, context(resolver()))
 
         #expect(injection.args.first == "--settings")
         let payload = try JSONSerialization.jsonObject(
@@ -41,7 +41,7 @@ struct ClaudeInjectionTests {
     @Test("The key never reaches the command line")
     func noSecretInArgs() throws {
         let config = AgentConfig(settings: ["ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}"])
-        let injection = try buildClaudeInjection(config, context(resolver()))
+        let injection = try Agent.claude.build(config, context(resolver()))
         #expect(!injection.args.joined(separator: " ").contains(TOKEN))
     }
 
@@ -50,7 +50,7 @@ struct ClaudeInjectionTests {
     func officialNeutralises(token: String?) throws {
         var config = AgentConfig(settings: ["ANTHROPIC_BASE_URL": ""])
         config.settings?["ANTHROPIC_AUTH_TOKEN"] = token
-        let injection = try buildClaudeInjection(config, context(resolver()))
+        let injection = try Agent.claude.build(config, context(resolver()))
         let payload = try JSONSerialization.jsonObject(
             with: Data(injection.args[1].utf8)) as! [String: Any]
 
@@ -64,7 +64,7 @@ struct ClaudeInjectionTests {
     func keylessThirdParty(token: String?) throws {
         var config = AgentConfig(settings: ["ANTHROPIC_BASE_URL": "https://local.example.com"])
         config.settings?["ANTHROPIC_AUTH_TOKEN"] = token
-        let settings = try claudeSettings(config, context(resolver()))
+        let settings = try ClaudeAgent().resolveSettings(config.settings, context: context(resolver()))
         #expect(settings.env["ANTHROPIC_BASE_URL"] == "https://local.example.com")
         #expect(settings.env["ANTHROPIC_AUTH_TOKEN"] == token)
         #expect(settings.apiKeyHelper == nil)
@@ -75,7 +75,7 @@ struct ClaudeInjectionTests {
         let config = AgentConfig(settings: [
             "ANTHROPIC_BASE_URL": "", "ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}",
         ])
-        let settings = try claudeSettings(config, context(resolver()))
+        let settings = try ClaudeAgent().resolveSettings(config.settings, context: context(resolver()))
         #expect(settings.apiKeyHelper == "am secret get my-gateway_key")
     }
 
@@ -83,7 +83,7 @@ struct ClaudeInjectionTests {
     func missingSecret() {
         let config = AgentConfig(settings: ["ANTHROPIC_AUTH_TOKEN": "${secret:nope}"])
         #expect(throws: AgentMuxError.self) {
-            try buildClaudeInjection(config, context(resolver()))
+            try Agent.claude.build(config, context(resolver()))
         }
     }
 
@@ -98,15 +98,15 @@ struct ClaudeInjectionTests {
         try Data("#!/usr/bin/env bash\necho ok\n".utf8).write(to: URL(fileURLWithPath: scriptPath))
 
         var injectionContext = context(resolver())
-        injectionContext.claudeStatusLineFile = scriptPath
-        let injection = try buildClaudeInjection(AgentConfig(), injectionContext)
+        injectionContext.statusLineFile = scriptPath
+        let injection = try Agent.claude.build(AgentConfig(), injectionContext)
 
         #expect(injection.args.first == "--settings")
         let payload = try #require(JSONSerialization.jsonObject(
             with: Data(injection.args[1].utf8)) as? [String: Any])
         let statusLine = try #require(payload["statusLine"] as? [String: Any])
         #expect(statusLine["type"] as? String == "command")
-        #expect(statusLine["command"] as? String == shellQuote(scriptPath))
+        #expect(statusLine["command"] as? String == ShellCommand.quote(scriptPath))
         #expect(statusLine["refreshInterval"] as? Int == 10)
         #expect(statusLine["padding"] as? Int == 0)
     }
@@ -120,9 +120,9 @@ struct ClaudeInjectionTests {
 
         let config = AgentConfig(settings: ["ANTHROPIC_AUTH_TOKEN": "${secret:my-gateway_key}"])
         var injectionContext = context(resolver())
-        injectionContext.claudeStatusLineFile = script.path
+        injectionContext.statusLineFile = script.path
         let error = #expect(throws: AgentMuxError.self) {
-            _ = try buildClaudeInjection(config, injectionContext)
+            _ = try Agent.claude.build(config, injectionContext)
         }
         #expect(error?.message.contains("command line") == true)
     }
@@ -137,7 +137,7 @@ struct CodexInjectionTests {
                    "-c", "model_provider=\"agentmux\""],
             env: ["AGENTMUX_CODEX_KEY": "${secret:my-gateway_key}"]
         )
-        let injection = try buildCodexInjection(config, context(resolver()))
+        let injection = try Agent.codex.build(config, context(resolver()))
 
         #expect(injection.args == [
             "-c", "model_providers.agentmux.env_key=\"AGENTMUX_CODEX_KEY\"",
@@ -151,7 +151,7 @@ struct CodexInjectionTests {
     func rejectsSettings() {
         let config = AgentConfig(settings: ["ANYTHING": "x"])
         #expect(throws: AgentMuxError.self) {
-            try buildCodexInjection(config, context(resolver()))
+            try Agent.codex.build(config, context(resolver()))
         }
     }
 
@@ -164,9 +164,9 @@ struct CodexInjectionTests {
 
         let config = AgentConfig(env: ["AGENTMUX_CODEX_KEY": "${secret:my-gateway_key}"])
         var injectionContext = context(resolver())
-        injectionContext.codexStatusLineFile = script.path
+        injectionContext.statusLineFile = script.path
         let error = #expect(throws: AgentMuxError.self) {
-            _ = try buildCodexInjection(config, injectionContext)
+            _ = try Agent.codex.build(config, injectionContext)
         }
         #expect(error?.message.contains("command line") == true)
     }
@@ -183,7 +183,7 @@ struct AgyInjectionTests {
                 "AGY_LLM_GATEWAY_API_KEY": "${secret:my-gateway_key}",
             ]
         )
-        let injection = try buildAgyInjection(config, context(resolver()))
+        let injection = try Agent.agy.build(config, context(resolver()))
 
         #expect(injection.args.first == "--settings")
         let payload = try JSONSerialization.jsonObject(
@@ -198,8 +198,8 @@ struct AgyInjectionTests {
 
     @Test("Official login clears modelProvider, isolates the server, and clears any inherited gateway env vars")
     func officialLogin() throws {
-        let config = buildAgyConfig(.official)
-        let injection = try buildAgyInjection(config, context(resolver()))
+        let config = Agent.agy.buildConfig(for: .official)
+        let injection = try Agent.agy.build(config, context(resolver()))
 
         #expect(injection.args == ["--settings", #"{"modelProvider":""}"#, "--no-server"])
         #expect(injection.env == [
@@ -210,7 +210,7 @@ struct AgyInjectionTests {
 
     @Test("Empty settings omit --settings")
     func emptySettingsOmitFlag() throws {
-        let injection = try buildAgyInjection(AgentConfig(args: ["--continue"]), context(resolver()))
+        let injection = try Agent.agy.build(AgentConfig(args: ["--continue"]), context(resolver()))
         #expect(injection.inlineSettings == nil)
         #expect(injection.args == ["--continue"])
     }
@@ -226,15 +226,15 @@ struct AgyInjectionTests {
         try Data("#!/usr/bin/env bash\necho ok\n".utf8).write(to: URL(fileURLWithPath: scriptPath))
 
         var injectionContext = context(resolver())
-        injectionContext.agyStatusLineFile = scriptPath
-        let injection = try buildAgyInjection(AgentConfig(args: ["--no-server"]), injectionContext)
+        injectionContext.statusLineFile = scriptPath
+        let injection = try Agent.agy.build(AgentConfig(args: ["--no-server"]), injectionContext)
 
         #expect(injection.args.first == "--settings")
         let payload = try #require(JSONSerialization.jsonObject(
             with: Data(injection.args[1].utf8)) as? [String: Any])
         let statusLine = try #require(payload["statusLine"] as? [String: Any])
         #expect(statusLine["type"] as? String == "command")
-        #expect(statusLine["command"] as? String == shellQuote(scriptPath))
+        #expect(statusLine["command"] as? String == ShellCommand.quote(scriptPath))
         #expect(statusLine["enabled"] as? Bool == true)
     }
 
@@ -247,7 +247,7 @@ struct AgyInjectionTests {
     func rejectsSecretMarkersInSettings(settings: [String: String]) throws {
         let secrets = resolver()
         let error = #expect(throws: AgentMuxError.self) {
-            _ = try buildAgyInjection(AgentConfig(settings: settings), context(secrets))
+            _ = try Agent.agy.build(AgentConfig(settings: settings), context(secrets))
         }
         #expect(error?.message.contains("command line") == true)
         #expect(secrets.disclosed.isEmpty)
@@ -296,7 +296,7 @@ struct SecretTests {
     func rejectsUnsafeSettings(settings: [String: String]) throws {
         let secrets = resolver()
         #expect(throws: AgentMuxError.self) {
-            _ = try buildClaudeInjection(AgentConfig(settings: settings), context(secrets))
+            _ = try Agent.claude.build(AgentConfig(settings: settings), context(secrets))
         }
         #expect(secrets.disclosed.isEmpty)
     }
@@ -312,8 +312,8 @@ struct SecretTests {
 
     @Test("Finding referenced names without expanding them")
     func references() {
-        #expect(secretReferences(in: "${secret:a} and ${secret:b}") == ["a", "b"])
-        #expect(secretReferences(in: "nothing").isEmpty)
+        #expect(SecretReference.names(in: "${secret:a} and ${secret:b}") == ["a", "b"])
+        #expect(SecretReference.names(in: "nothing").isEmpty)
     }
 
     @Test("Adjacent and repeated references preserve names and text in order")
@@ -321,10 +321,10 @@ struct SecretTests {
         let raw = "先 ${secret: 金鑰 }${secret:b} / ${secret: 金鑰 } 後"
         let subject = resolver([" 金鑰 ": "first", "b": "second"])
 
-        #expect(secretReferences(in: raw) == [" 金鑰 ", "b", " 金鑰 "])
+        #expect(SecretReference.names(in: raw) == [" 金鑰 ", "b", " 金鑰 "])
         #expect(try subject.resolve(raw) == "先 firstsecond / first 後")
-        #expect(wholeSecretReference(raw) == nil)
-        #expect(wholeSecretReference("${secret: 金鑰 }") == " 金鑰 ")
+        #expect(SecretReference.wholeName(in:raw) == nil)
+        #expect(SecretReference.wholeName(in:"${secret: 金鑰 }") == " 金鑰 ")
         #expect(try subject.resolve("plain text") == "plain text")
     }
 
@@ -333,8 +333,8 @@ struct SecretTests {
         let raw = "${secret:a} ${secret:unfinished"
         let subject = resolver(["a": "fixture"])
 
-        #expect(secretReferences(in: raw) == ["a"])
-        #expect(wholeSecretReference(raw) == nil)
+        #expect(SecretReference.names(in: raw) == ["a"])
+        #expect(SecretReference.wholeName(in:raw) == nil)
         let error = #expect(throws: AgentMuxError.self) { try subject.resolve(raw) }
         #expect(error?.message.contains("never closed") == true)
         #expect(subject.disclosed.count == 1)
@@ -343,7 +343,7 @@ struct SecretTests {
     @Test("A missing value is reported before a later unclosed reference")
     func missingBeforeIncompleteReference() {
         let raw = "${secret:missing} ${secret:unfinished"
-        #expect(secretReferences(in: raw) == ["missing"])
+        #expect(SecretReference.names(in: raw) == ["missing"])
         let error = #expect(throws: AgentMuxError.self) { try resolver([:]).resolve(raw) }
         #expect(error?.message == "No secret named \"missing\"")
     }
@@ -352,18 +352,18 @@ struct SecretTests {
           arguments: ["", "a{b"])
     func templateNameLookup(name: String) throws {
         let raw = "${secret:\(name)}"
-        #expect(secretReferences(in: raw) == [name])
+        #expect(SecretReference.names(in: raw) == [name])
         #expect(try resolver([name: "fixture"]).resolve(raw) == "fixture")
-        #expect(wholeSecretReference(raw) == nil)
+        #expect(SecretReference.wholeName(in:raw) == nil)
     }
 
     @Test("Only a whole-field reference goes to apiKeyHelper")
     func wholeReference() {
-        #expect(wholeSecretReference("${secret:k}") == "k")
-        #expect(wholeSecretReference("Bearer ${secret:k}") == nil)
-        #expect(wholeSecretReference("${secret:k} suffix") == nil)
-        #expect(wholeSecretReference("${secret:a}${secret:b}") == nil)
-        #expect(wholeSecretReference("${secret:k") == nil)
-        #expect(wholeSecretReference("plain") == nil)
+        #expect(SecretReference.wholeName(in:"${secret:k}") == "k")
+        #expect(SecretReference.wholeName(in:"Bearer ${secret:k}") == nil)
+        #expect(SecretReference.wholeName(in:"${secret:k} suffix") == nil)
+        #expect(SecretReference.wholeName(in:"${secret:a}${secret:b}") == nil)
+        #expect(SecretReference.wholeName(in:"${secret:k") == nil)
+        #expect(SecretReference.wholeName(in:"plain") == nil)
     }
 }

@@ -7,7 +7,7 @@ import Testing
 struct GatewayFormatTests {
     private func generated(_ agent: Agent, id: String = "mixroute", baseURL: String = "https://api.mixroute.ai",
                            secretName: String? = "mixroute_key") -> AgentConfig {
-        buildAgentConfig(for: agent, login: .custom(gatewayID: id, baseURL: baseURL, secretName: secretName))
+        agent.buildConfig(for: .custom(gatewayID: id, baseURL: baseURL, secretName: secretName))
     }
 
     private func json(_ paths: ProjectPaths) throws -> [String: Any] {
@@ -87,7 +87,7 @@ struct GatewayFormatTests {
     func codexEscapesSpecialTOMLCharacters() {
         let provider = "my.gw\"a\\b"
         let baseURL = "https://api.example.com/v1?x=\"1\"&y=\\n\t"
-        let config = buildCodexConfig(.custom(gatewayID: provider, baseURL: baseURL, secretName: "k"))
+        let config = Agent.codex.buildConfig(for: .custom(gatewayID: provider, baseURL: baseURL, secretName: "k"))
 
         let quotedProvider = #""my.gw\"a\\b""#
         let quotedBaseURL = #""https://api.example.com/v1?x=\"1\"&y=\\n\t""#
@@ -98,9 +98,9 @@ struct GatewayFormatTests {
             "-c", "model_providers.\(quotedProvider).env_key=\"AGENTMUX_CODEX_KEY\"",
             "-c", "model_provider=\(quotedProvider)",
         ])
-        #expect(tomlKey("my-gw_1") == "my-gw_1")
-        #expect(tomlKey("") == "\"\"")
-        #expect(tomlBasicString("a\u{00}\u{08}\u{0c}\u{0d}\u{0a}\u{7f}/z") == #""a\u0000\b\f\r\n\u007f/z""#)
+        #expect(TOML.key("my-gw_1") == "my-gw_1")
+        #expect(TOML.key("") == "\"\"")
+        #expect(TOML.basicString("a\u{00}\u{08}\u{0c}\u{0d}\u{0a}\u{7f}/z") == #""a\u0000\b\f\r\n\u007f/z""#)
     }
 
     @Test("The wizard saves one shared base URL and secret name for two agents")
@@ -275,7 +275,7 @@ struct GatewayFormatTests {
         #expect(Set(gateway.keys) == ["id", "agents"])
         #expect(gateway["agents"] as? [String] == [agent.id])
         #expect(try GatewayStore.load(paths.configFile).gateway(id: agent.officialId)?.agents[agent.id]
-            == buildAgentConfig(for: agent, login: .official))
+            == agent.buildConfig(for: .official))
     }
 
     @Test("Official gateway IDs identify their own agent with or without the old mode field", arguments: Agent.allCases, [true, false])
@@ -288,7 +288,7 @@ struct GatewayFormatTests {
 
         let config = try GatewayStore.load(paths.configFile)
         #expect(config.gateway(id: agent.officialId)?.agents[agent.id]
-            == buildAgentConfig(for: agent, login: .official))
+            == agent.buildConfig(for: .official))
         #expect(try Data(contentsOf: file) == original)
         try GatewayStore.save(config, to: paths.configFile)
         let gateway = try #require((try json(paths)["gateways"] as? [[String: Any]])?.first)
@@ -328,7 +328,7 @@ struct GatewayFormatTests {
     // MARK: - Codex responses base URL normalization
 
     private func codexBaseURL(_ raw: String) throws -> String {
-        let args = buildCodexConfig(.custom(gatewayID: "clawbaby", baseURL: raw, secretName: "k")).args ?? []
+        let args = Agent.codex.buildConfig(for: .custom(gatewayID: "clawbaby", baseURL: raw, secretName: "k")).args ?? []
         guard let line = args.first(where: { $0.hasPrefix("model_providers.clawbaby.base_url=") }) else {
             throw AgentMuxError("no base_url arg", hint: "\(args)")
         }
@@ -359,5 +359,10 @@ struct GatewayFormatTests {
     func codexPreservesQueryAndVersion() throws {
         #expect(try codexBaseURL("https://api.example.com/v1/?q=hello%20world")
                 == "\"https://api.example.com/v1/?q=hello%20world\"")
+    }
+
+    @Test("Codex checks the URL path rather than the hostname when deciding to append /v1")
+    func codexChecksPathNotHostname() throws {
+        #expect(try codexBaseURL("https://v1/proxy") == "\"https://v1/proxy/v1\"")
     }
 }
