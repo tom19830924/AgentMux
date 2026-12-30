@@ -1,10 +1,10 @@
 import Foundation
 
-/// `am secret get` is deliberately absent from this: it exists because
-/// Claude Code's `apiKeyHelper` takes a shell command and something has to
-/// print the key, not because anyone is meant to type it. Listing it among the
-/// commands invites the question "what is that for?", and every honest answer
-/// is "nothing, for you".
+/// `am secret get` and `am completion zsh` are deliberately absent from this:
+/// `secret get` exists for Claude Code's `apiKeyHelper`, and `completion zsh`
+/// exists for Homebrew to generate shell completions at install time — neither
+/// is meant to be typed in normal use. Listing them among the commands invites
+/// the question "what is that for?", and every honest answer is "nothing, for you".
 func helpText() -> String {
     let agents = Agent.allCases
         .map { "  \($0.id.padding(toLength: 8, withPad: " ", startingAt: 0)) \($0.displayName) \(ansi.dim("(\($0.injectionSummary))"))" }
@@ -85,6 +85,8 @@ func run(_ argv: [String]) throws -> Int32 {
         return try listCommand()
     case "statusline":
         return try statusLineCommand(Array(argv.dropFirst()))
+    case "completion":
+        return try completionCommand(Array(argv.dropFirst()))
     case "secret":
         let rest = Array(argv.dropFirst())
         guard rest.first == "get" else {
