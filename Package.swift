@@ -10,17 +10,17 @@ let package = Package(
         .executableTarget(
             name: "am",
             path: "Sources/am",
-            plugins: [.plugin(name: "EmbedStatusLineTemplates")]
+            plugins: [.plugin(name: "EmbedTemplates")]
         ),
         .executableTarget(
-            name: "EmbedStatusLineTemplatesTool",
-            path: "Tools/EmbedStatusLineTemplatesTool"
+            name: "EmbedTemplatesTool",
+            path: "Tools/EmbedTemplatesTool"
         ),
         .plugin(
-            name: "EmbedStatusLineTemplates",
+            name: "EmbedTemplates",
             capability: .buildTool(),
-            dependencies: ["EmbedStatusLineTemplatesTool"],
-            path: "Plugins/EmbedStatusLineTemplates"
+            dependencies: ["EmbedTemplatesTool"],
+            path: "Plugins/EmbedTemplates"
         ),
         .testTarget(name: "amTests", dependencies: ["am"], path: "Tests/amTests"),
     ]

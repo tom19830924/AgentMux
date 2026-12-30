@@ -24,6 +24,7 @@ enum Agent: String, CaseIterable {
     var injectionSummary: String { adapter.injectionSummary }
 
     var statusLineTemplate: Data { adapter.statusLineTemplate }
+    var globalRulesLocation: GlobalRulesLocation { adapter.globalRulesLocation }
 
     static func officialAgent(forGatewayID id: String) -> Agent? {
         allCases.first { $0.officialId == id }

@@ -61,10 +61,10 @@ swift build -c release          # 需要驗證正式版建置時使用
 | --- | --- | --- |
 | `Sources/am/Model/` | 純資料結構 | 只放純值型別（Value Types、`Codable`、`Equatable`），**禁止**包含檔案 I/O、環境變數讀取、網路請求或帶狀態的服務物件 |
 | `Sources/am/Config/` | 設定與金鑰存取 | 專案路徑探索（`ProjectPaths`）、檔案原子讀寫與權限控管（`*Store`、`ProjectFile`）、金鑰解析與遮蔽（`SecretResolver`） |
-| `Sources/am/Agents/` | Agent 抽象與組裝 | 定義抽象 Agent 契約與共通啟動流程（`LaunchPlan`、`StatusLineStore`、`Exec`）；`Agy/`、`Claude/`、`Codex/` 子目錄各自實作該 CLI 專屬轉換 |
+| `Sources/am/Agents/` | Agent 抽象與組裝 | 定義抽象 Agent 契約與共通啟動流程（`LaunchPlan`、`StatusLineStore`、`GlobalRulesStore`、`Exec`）；`Agy/`、`Claude/`、`Codex/` 子目錄各自實作該 CLI 專屬轉換 |
 | `Sources/am/UI/` | 終端機互動介面 | 原始終端機控制、選單、遮蔽輸入，並透過 `Prompter` protocol 抽象化，讓業務流程不依賴真實終端機 |
 | `Sources/am/Commands/` | CLI 指令協調 | 解析子指令並串接 `UI`、`Config` 與 `Agents`，本身不承載底層資料轉換或格式細節 |
-| `Templates/` & `Plugins/` | 內建腳本與嵌入 | `Templates/<agent>/statusline.sh` 於編譯期由 `EmbedStatusLineTemplates` Build Plugin 以 Base64 嵌入；只改模板檔，勿手改產物 |
+| `Templates/` & `Plugins/` | 內建模板與嵌入 | `Templates/<agent>/statusline.sh` 與 `Templates/AGENTS.md` 於編譯期由 `EmbedTemplates` Build Plugin 以 Base64 嵌入；只改模板檔，勿手改產物 |
 
 ### 3. 合成優於繼承（Composition over Inheritance）
 
@@ -82,7 +82,7 @@ swift build -c release          # 需要驗證正式版建置時使用
 
 - 使用暫存目錄、假金鑰和 `Tests/Fixtures/fake-agent.sh`。測試不得啟動真實 Agent，或修改使用者的專案設定與憑證。
 - API 金鑰值不得出現在命令列參數、日誌、錯誤訊息、預覽或測試報告中（包含狀態列腳本路徑與使用者傳入的 passthrough 參數皆須經 `SecretResolver` 防洩檢查）。`secrets.json` 與 `state.json` 的檔案權限維持 `0600`。
-- 區分檔案不存在、無法讀取與格式錯誤。只有確認檔案不存在時才套用新檔預設值（如 `am init` 或 `am statusline <agent>` 遇既有普通檔皆不得覆蓋）。讀取或解析失敗時，不得覆蓋原檔。
+- 區分檔案不存在、無法讀取與格式錯誤。只有確認檔案不存在時才套用新檔預設值（如 `am init`、`am statusline <agent>` 或 `am global-rules <agent>` 遇既有檔案或衝突連結皆不得覆蓋）。讀取或解析失敗時，不得覆蓋原檔。
 - 優先使用原子寫入。跨檔案更新須設計並測試部分寫入失敗時的復原流程。
 
 ## 程式碼變更完成前

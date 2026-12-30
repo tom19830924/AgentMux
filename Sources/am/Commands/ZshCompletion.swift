@@ -10,6 +10,7 @@ enum ZshCompletion {
         ("key", "Update a stored API key"),
         ("ls", "List this project's gateways"),
         ("statusline", "Write the built-in status line script to .agentmux/<agent>/"),
+        ("global-rules", "Link the agent's user global rules file into .agentmux/<agent>/"),
     ]
 
     static func script(for rawCommandName: String) -> String {
@@ -58,7 +59,7 @@ enum ZshCompletion {
           fi
 
           case "${words[2]}" in
-            statusline)
+            statusline|global-rules)
               if (( CURRENT == 3 )); then
                 _describe -t agents 'agent' agents
               fi

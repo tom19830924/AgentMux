@@ -44,6 +44,7 @@ am delete                  # 刪除閘道或個別 Agent（保留 secrets.json �
 am key set [key-name]      # 遮蔽輸入並更新指定金鑰，所有引用閘道立即生效
 am ls                      # 列出閘道、支援的 Agent 與金鑰狀態
 am statusline <agent>      # 寫出內建狀態列腳本到 .agentmux/<agent>/statusline.sh（claude|codex|agy）
+am global-rules <agent>    # 建立家目錄全域規範檔（若不存在）並建立 symlink 到 .agentmux/<agent>/（claude|codex|agy）
 am <claude|codex|agy>      # 從選單選擇閘道並啟動（預選上次使用的閘道）
 am -g <id> <agent>         # 指定閘道 ID，跳過選單
 am --dry-run <agent>       # 預覽實際啟動命令與格式化後的設定
@@ -68,10 +69,13 @@ am --help                  # 查看完整用法
 ├── secrets.json           # 實際 API 金鑰，權限 0600（勿進版控）
 ├── state.json             # 各 Agent 上次選擇的閘道（勿進版控）
 ├── agy/
+│   ├── GEMINI.md          # 選用：由 am global-rules agy 建立的 symlink（-> ~/.gemini/GEMINI.md）
 │   └── statusline.sh      # 選用：由 am statusline agy 產生的狀態列腳本
 ├── claude/
+│   ├── CLAUDE.md          # 選用：由 am global-rules claude 建立的 symlink（-> ~/.claude/CLAUDE.md）
 │   └── statusline.sh      # 選用：由 am statusline claude 產生的狀態列腳本
 └── codex/
+    ├── AGENTS.md          # 選用：由 am global-rules codex 建立的 symlink（-> ~/.codex/AGENTS.md）
     └── statusline.sh      # 選用：由 am statusline codex 產生的狀態列腳本
 ```
 
@@ -113,6 +117,9 @@ am --help                  # 查看完整用法
   - 執行 `am statusline <claude|codex|agy>` 會將隨附的預設腳本寫入 `.agentmux/<agent>/statusline.sh`（若已存在則保留不覆蓋；想還原可刪檔後重跑）。`am` 只檢查 `.agentmux/<agent>/statusline.sh`，不存在則不注入（不會讀取 `.agents/`、`.claude/`、`.codex/`）。
   - 存在 `.agentmux/claude/statusline.sh` 或 `.agentmux/agy/statusline.sh` 時，分別由 `am claude` / `am agy` 透過 `--settings` 動態載入（修改腳本存檔免重啟即更新）。
   - 存在 `.agentmux/codex/statusline.sh` 時，`am codex` 會以 `--no-daemon` 註冊並選用 `agentmux_footer` MCP provider（腳本須支援 `/bin/bash <script> --mcp` 並提供 `statusline` tool，需 Codex CLI 0.171.0+）。內建腳本需 `jq`，顯示快取狀態、Cache miss 次數、冷重寫 Token 估算，以及官方帳號 5 小時／一週剩餘額度（如 `5h 82% · 7d 91%`）。
+- **全域開發規範連結**：
+  - 執行 `am global-rules <claude|codex|agy>` 會先檢查該 Agent 官方的家目錄全域規範檔（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md`）：若不存在就將內建的通用規範模板複製過去；若已存在則保留不動。
+  - 接著於目前專案的 `.agentmux/<agent>/` 下建立同名 symlink 指向該家目錄規範檔（修改專案內的連結檔即直接同步到該 Agent 的家目錄全域規範，不影響其他 Agent；遇既有檔案或指向不同目標的連結不會覆蓋）。
 - **安全性與程序交接**：若解析出的金鑰出現在命令列參數中會立即停止啟動；`--dry-run` 會遮蔽環境變數金鑰。`am` 透過 `execvp` 將程序交給 Agent，設定僅對當次執行生效。
 
 ## 開發與授權

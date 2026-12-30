@@ -29,6 +29,10 @@ struct ProjectPaths {
         (agentDirectory(for: agent) as NSString).appendingPathComponent("statusline.sh")
     }
 
+    func globalRulesLink(for agent: Agent) -> String {
+        (agentDirectory(for: agent) as NSString).appendingPathComponent(agent.globalRulesLocation.fileName)
+    }
+
     /// Walks up from `startDirectory` looking for the nearest `.agentmux/gateways.json`.
     ///
     /// The search stops after examining the git root or the home directory, so a

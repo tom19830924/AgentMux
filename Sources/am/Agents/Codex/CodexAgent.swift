@@ -13,7 +13,8 @@ struct CodexAgent: AgentAdapter {
     let displayName = "Codex CLI"
     let officialGatewayID = "openai"
     let injectionSummary = "-c overrides"
-    var statusLineTemplate: Data { BuiltinStatusLineTemplates.codex }
+    var statusLineTemplate: Data { BuiltinTemplates.statusLineCodex }
+    let globalRulesLocation = GlobalRulesLocation(homeDirectoryName: ".codex", fileName: "AGENTS.md")
 
     func buildConfig(for login: GatewayLogin) -> AgentConfig {
         guard case let .custom(provider, baseURL, secretName) = login else {
