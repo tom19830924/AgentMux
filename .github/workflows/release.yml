@@ -125,6 +125,7 @@ jobs:
 
             def install
               bin.install "am"
+              generate_completions_from_executable(bin/"am", "completion", shells: [:zsh])
             end
 
             test do

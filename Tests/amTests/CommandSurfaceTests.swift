@@ -63,6 +63,7 @@ struct CommandSurfaceTests {
             #expect(run.stdout.contains(command))
         }
         #expect(!run.stdout.contains("am extension"))
+        #expect(!run.stdout.contains("am completion"))
     }
 
     @Test("am extension is removed and rejected as an unknown command")

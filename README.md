@@ -56,6 +56,7 @@ am --help                  # 查看完整用法
   am <claude|agy> --resume <id>
   am codex resume <id>
   ```
+- **zsh 自動補完**：透過 Homebrew 安裝時會自動裝入補完腳本（支援子指令、選項與 Agent 名稱補完）。
 
 ## 專案設定
 
@@ -143,6 +144,7 @@ am --help                  # 查看完整用法
        system "swift", "build", "--disable-sandbox", "--package-path", WORKTREE,
               "--scratch-path", scratch, "-c", "release", "--product", "am"
        bin.install scratch/"release/am" => "am-dev"
+       generate_completions_from_executable(bin/"am-dev", "completion", shells: [:zsh], base_name: "am-dev")
      end
    end
    ```
