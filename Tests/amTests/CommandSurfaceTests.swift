@@ -59,7 +59,10 @@ struct CommandSurfaceTests {
         let root = try scratchDirectory()
         let run = try runAm(["--help"], in: root)
         #expect(run.status == 0)
-        for command in ["am init", "am add", "am edit", "am delete", "am key set [<name>]", "am ls", "am statusline <agent>"] {
+        for command in [
+            "am init", "am add", "am edit", "am delete", "am key set [<name>]",
+            "am ls", "am statusline <agent>", "am global-rules <agent>",
+        ] {
             #expect(run.stdout.contains(command))
         }
         #expect(!run.stdout.contains("am extension"))

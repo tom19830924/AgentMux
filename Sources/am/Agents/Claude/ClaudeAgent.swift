@@ -24,7 +24,8 @@ struct ClaudeAgent: AgentAdapter {
     let displayName = "Claude Code"
     let officialGatewayID = "anthropic"
     let injectionSummary = "--settings + apiKeyHelper"
-    var statusLineTemplate: Data { BuiltinStatusLineTemplates.claude }
+    var statusLineTemplate: Data { BuiltinTemplates.statusLineClaude }
+    let globalRulesLocation = GlobalRulesLocation(homeDirectoryName: ".claude", fileName: "CLAUDE.md")
 
     func buildConfig(for login: GatewayLogin) -> AgentConfig {
         switch login {

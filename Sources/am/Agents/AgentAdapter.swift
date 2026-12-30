@@ -12,6 +12,7 @@ protocol AgentAdapter {
     var officialGatewayID: String { get }
     var injectionSummary: String { get }
     var statusLineTemplate: Data { get }
+    var globalRulesLocation: GlobalRulesLocation { get }
 
     func buildConfig(for login: GatewayLogin) -> AgentConfig
     func assembleInjection(

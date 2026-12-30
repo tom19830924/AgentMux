@@ -142,10 +142,14 @@ struct CompletionCommandTests {
         #expect(topFlag.contains("DESCRIBE:run_options:"))
         #expect(topFlag.contains("DESCRIBE:top_options:"))
 
-        // `am statusline <Tab>`: agents only.
+        // `am statusline <Tab>` and `am global-rules <Tab>`: agents only.
         let statusline = try simulate(words: ["am", "statusline", ""], current: 3)
         #expect(statusline.contains("DESCRIBE:agents:"))
         #expect(!statusline.contains("DESCRIBE:subcommands:"))
+
+        let globalRules = try simulate(words: ["am", "global-rules", ""], current: 3)
+        #expect(globalRules.contains("DESCRIBE:agents:"))
+        #expect(!globalRules.contains("DESCRIBE:subcommands:"))
 
         // `am key <Tab>`: `set`.
         let keySub = try simulate(words: ["am", "key", ""], current: 3)

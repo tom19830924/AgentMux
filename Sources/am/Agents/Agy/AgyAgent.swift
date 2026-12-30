@@ -23,7 +23,8 @@ struct AgyAgent: AgentAdapter {
     let displayName = "Antigravity CLI"
     let officialGatewayID = "google"
     let injectionSummary = "--settings + env"
-    var statusLineTemplate: Data { BuiltinStatusLineTemplates.agy }
+    var statusLineTemplate: Data { BuiltinTemplates.statusLineAgy }
+    let globalRulesLocation = GlobalRulesLocation(homeDirectoryName: ".gemini", fileName: "GEMINI.md")
 
     func buildConfig(for login: GatewayLogin) -> AgentConfig {
         switch login {
