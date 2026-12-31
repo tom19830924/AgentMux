@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Antigravity CLI (agy) 狀態列：對話標題、模型、上下文、快取經過時間與冷重寫估算、累計用量、剩餘額度
+# Antigravity CLI (agy) 狀態列：對話標題、模型、上下文、快取經過時間與冷重寫估算、累計用量、剩餘額度與重置時間
 
 input=$(cat)
 
@@ -72,12 +72,21 @@ printf '%s' "$input" | jq -r --argjson now "$(date +%s)" --argjson st "$stats" '
     else "\((. / 3600) | floor)h\(((. % 3600) / 60) | floor)m" end;
 
   def clamp_pct: if . < 0 then 0 elif . > 100 then 100 else . end;
-  def qbadge($label; $pct):
-    ($pct | clamp_pct) as $p
-    | "\($label) \($p)%"
-    | if   $p <= 20 then bad
-      elif $p <= 50 then warn
-      else ok end;
+  def qreset($b):
+    ((if ($b.reset_time | type) == "string" then
+        ($b.reset_time | sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch null)
+      else null end)
+     // (if ($b.reset_in_seconds | type) == "number" and $b.reset_in_seconds > 0 then
+           ($now + ($b.reset_in_seconds | floor))
+         else null end)) as $ts
+    | if $ts != null then " " + ("(\($ts | localtime | strftime("%m/%d %H:%M")))" | dim) else "" end;
+  def qbadge($label; $b):
+    ((($b.remaining_fraction * 100) | round) | clamp_pct) as $p
+    | ("\($label) \($p)%"
+       | if   $p <= 20 then bad
+         elif $p <= 50 then warn
+         else ok end)
+    + qreset($b);
   def active_bucket($b):
     ($b | type) == "object"
     and (($b.disabled // false) | not)
@@ -145,8 +154,8 @@ printf '%s' "$input" | jq -r --argjson now "$(date +%s)" --argjson st "$stats" '
      | test("claude|opus|sonnet|haiku|fable|gpt|openai|codex|\\bo[134]\\b")) as $is_3p
   | pick_quota(.quota; $is_3p; "5h") as $q5
   | pick_quota(.quota; $is_3p; "weekly") as $q7
-  | ([ (if $q5 != null then qbadge("5h"; ($q5.remaining_fraction * 100) | round) else empty end),
-       (if $q7 != null then qbadge("7d"; ($q7.remaining_fraction * 100) | round) else empty end) ]
+  | ([ (if $q5 != null then qbadge("5h"; $q5) else empty end),
+       (if $q7 != null then qbadge("7d"; $q7) else empty end) ]
      | if length > 0 then $s + join(" · " | dim) else "" end) as $quota
 
   | $title
