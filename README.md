@@ -7,7 +7,7 @@ AgentMux（`am`）讓你在同一個專案裡管理多個 API 閘道（Gateway�
 am <claude|codex|agy>   # 先選閘道，再進入對應 CLI
 ```
 
-以 Swift 開發、零第三方依賴，支援 Apple Silicon 的 macOS 13（Ventura）以上版本。使用前請先確認終端機能直接執行 `claude`、`codex` 或 `agy`。
+以 Swift 開發、零第三方依賴，支援 Apple Silicon 的 macOS 15（Sequoia）以上版本。使用前請先確認終端機能直接執行 `claude`、`codex` 或 `agy`。
 
 ## 安裝（Homebrew）
 
@@ -43,6 +43,7 @@ am edit                    # 修改既有第三方閘道的 Base URL 或金鑰
 am delete                  # 刪除閘道或個別 Agent（保留 secrets.json 內金鑰）
 am key set [key-name]      # 遮蔽輸入並更新指定金鑰，所有引用閘道立即生效
 am ls                      # 列出閘道、支援的 Agent 與金鑰狀態
+am doctor                  # 檢查本機 CLI、專案設定、金鑰權限與附掛檔狀態
 am statusline <agent>      # 寫出內建狀態列腳本到 .agentmux/<agent>/statusline.sh（claude|codex|agy）
 am global-rules <agent>    # 建立家目錄全域規範檔（若不存在）並建立 symlink 到 .agentmux/<agent>/（claude|codex|agy）
 am <claude|codex|agy>      # 從選單選擇閘道並啟動（預選上次使用的閘道）
@@ -116,7 +117,7 @@ am --help                  # 查看完整用法
 - **狀態列腳本**：
   - 執行 `am statusline <claude|codex|agy>` 會將隨附的預設腳本寫入 `.agentmux/<agent>/statusline.sh`（若已存在則保留不覆蓋；想還原可刪檔後重跑）。`am` 只檢查 `.agentmux/<agent>/statusline.sh`，不存在則不注入（不會讀取 `.agents/`、`.claude/`、`.codex/`）。
   - 存在 `.agentmux/claude/statusline.sh` 或 `.agentmux/agy/statusline.sh` 時，分別由 `am claude` / `am agy` 透過 `--settings` 動態載入（修改腳本存檔免重啟即更新）。
-  - 存在 `.agentmux/codex/statusline.sh` 時，`am codex` 會以 `--no-daemon` 註冊並選用 `agentmux_footer` MCP provider（腳本須支援 `/bin/bash <script> --mcp` 並提供 `statusline` tool，需 Codex CLI 0.171.0+）。內建腳本需 `jq`，顯示快取狀態、Cache miss 次數、冷重寫 Token 估算，以及官方帳號 5 小時／一週剩餘額度（如 `5h 82% · 7d 91%`）。
+  - 存在 `.agentmux/codex/statusline.sh` 時，`am codex` 會以 `--no-daemon` 註冊並選用 `agentmux_footer` MCP provider（腳本須支援 `/bin/bash <script> --mcp` 並提供 `statusline` tool，需 Codex CLI 0.171.0+）。內建腳本顯示快取狀態、Cache miss 次數、冷重寫 Token 估算，以及官方帳號 5 小時／一週剩餘額度（如 `5h 82% · 7d 91%`）。
 - **全域開發規範連結**：
   - 執行 `am global-rules <claude|codex|agy>` 會先檢查該 Agent 官方的家目錄全域規範檔（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md`）：若不存在就將內建的通用規範模板複製過去；若已存在則保留不動。
   - 接著於目前專案的 `.agentmux/<agent>/` 下建立同名 symlink 指向該家目錄規範檔（修改專案內的連結檔即直接同步到該 Agent 的家目錄全域規範，不影響其他 Agent；遇既有檔案或指向不同目標的連結不會覆蓋）。
@@ -143,7 +144,7 @@ am --help                  # 查看完整用法
      homepage "file://#{WORKTREE}"
      head "file://#{WORKTREE}", using: :git, branch: "main"
 
-     depends_on macos: :ventura
+     depends_on macos: :sequoia
      depends_on arch: :arm64
 
      def install

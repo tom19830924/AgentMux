@@ -13,6 +13,8 @@ protocol AgentAdapter {
     var injectionSummary: String { get }
     var statusLineTemplate: Data { get }
     var globalRulesLocation: GlobalRulesLocation { get }
+    var minimumStatusLineVersion: SemanticVersion? { get }
+    var requiresExecutableStatusLine: Bool { get }
 
     func buildConfig(for login: GatewayLogin) -> AgentConfig
     func assembleInjection(
@@ -21,4 +23,9 @@ protocol AgentAdapter {
         statusLineFile: String?,
         context: InjectionContext
     ) throws -> (configuredArguments: [String], inlineSettings: String?)
+}
+
+extension AgentAdapter {
+    var minimumStatusLineVersion: SemanticVersion? { nil }
+    var requiresExecutableStatusLine: Bool { true }
 }

@@ -15,6 +15,8 @@ struct CodexAgent: AgentAdapter {
     let injectionSummary = "-c overrides"
     var statusLineTemplate: Data { BuiltinTemplates.statusLineCodex }
     let globalRulesLocation = GlobalRulesLocation(homeDirectoryName: ".codex", fileName: "AGENTS.md")
+    let minimumStatusLineVersion: SemanticVersion? = SemanticVersion(major: 0, minor: 171, patch: 0)
+    let requiresExecutableStatusLine = false
 
     func buildConfig(for login: GatewayLogin) -> AgentConfig {
         guard case let .custom(provider, baseURL, secretName) = login else {

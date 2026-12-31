@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "am",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v15)],
     targets: [
         // No external dependencies: configuration is JSON (Codable), argument
         // parsing and the interactive menu are written here.

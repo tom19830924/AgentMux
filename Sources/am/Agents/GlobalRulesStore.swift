@@ -19,6 +19,15 @@ enum GlobalRulesStore {
         let projectLink: ProjectLinkOutcome
     }
 
+    enum Inspection: Equatable {
+        case notLinked
+        case valid(linkPath: String, targetPath: String)
+        case notASymlink(linkPath: String)
+        case wrongTarget(linkPath: String, actualTarget: String, expectedTarget: String)
+        case brokenTarget(linkPath: String, targetPath: String)
+        case unreadable(linkPath: String, reason: String)
+    }
+
     static let supportedAgents: [Agent] = Agent.allCases
 
     static var templateData: Data { BuiltinTemplates.globalRules }
@@ -28,6 +37,54 @@ enum GlobalRulesStore {
             return home
         }
         return NSHomeDirectory()
+    }
+
+    /// Read-only check of `.agentmux/<agent>/<fileName>` against the expected
+    /// user home rules file, used by `am doctor`.
+    static func inspect(
+        for agent: Agent,
+        in paths: ProjectPaths,
+        homeDirectory: String = defaultHomeDirectory
+    ) -> Inspection {
+        let location = agent.globalRulesLocation
+        let userFile = location.userFile(in: homeDirectory)
+        let projectLink = paths.globalRulesLink(for: agent)
+
+        var info = stat()
+        guard lstat(projectLink, &info) == 0 else {
+            if errno == ENOENT {
+                return .notLinked
+            }
+            return .unreadable(linkPath: projectLink, reason: String(cString: strerror(errno)))
+        }
+
+        guard (info.st_mode & S_IFMT) == S_IFLNK else {
+            return .notASymlink(linkPath: projectLink)
+        }
+
+        let rawDestination: String
+        do {
+            rawDestination = try FileManager.default.destinationOfSymbolicLink(atPath: projectLink)
+        } catch {
+            return .unreadable(linkPath: projectLink, reason: error.localizedDescription)
+        }
+
+        let matchesExpected: Bool
+        do {
+            matchesExpected = try symlinkPoints(from: projectLink, to: userFile)
+        } catch {
+            return .unreadable(linkPath: projectLink, reason: error.localizedDescription)
+        }
+
+        guard matchesExpected else {
+            return .wrongTarget(linkPath: projectLink, actualTarget: rawDestination, expectedTarget: userFile)
+        }
+
+        guard ProjectFile.isRegularFile(atPath: userFile) else {
+            return .brokenTarget(linkPath: projectLink, targetPath: userFile)
+        }
+
+        return .valid(linkPath: projectLink, targetPath: userFile)
     }
 
     /// Copies the built-in template into the agent's official user home path

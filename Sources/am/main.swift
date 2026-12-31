@@ -20,6 +20,7 @@ func helpText() -> String {
       am delete                             Remove an agent or delete a gateway, keeping stored keys
       am key set [<name>]                   Update a stored API key
       am ls                                 List this project's gateways
+      am doctor                             Check local CLIs, project config, key safety, and add-ons
       am statusline <agent>                 Write the built-in status line script to .agentmux/<agent>/
       am global-rules <agent>               Link the agent's user global rules file into .agentmux/<agent>/
       am [options] <agent> [its own args]   Pick a gateway and start that agent
@@ -84,6 +85,8 @@ func run(_ argv: [String]) throws -> Int32 {
         return try keySetCommand(name: argv.count == 3 ? argv[2] : nil)
     case "ls":
         return try listCommand()
+    case "doctor":
+        return try doctorCommand(Array(argv.dropFirst()))
     case "statusline":
         return try statusLineCommand(Array(argv.dropFirst()))
     case "global-rules":
@@ -108,7 +111,7 @@ func run(_ argv: [String]) throws -> Int32 {
     guard first.hasPrefix("-") || Agent.isAgent(first) else {
         throw AgentMuxError(
             "Unknown command \"\(first)\"",
-            hint: "Commands are init, add, edit, delete, key set, ls, statusline, global-rules and secret, or the name of an agent"
+            hint: "Commands are init, add, edit, delete, key set, ls, doctor, statusline, global-rules and secret, or the name of an agent"
                 + " (\(Agent.allCases.map(\.id).joined(separator: ", ")))"
         )
     }

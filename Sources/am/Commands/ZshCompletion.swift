@@ -9,6 +9,7 @@ enum ZshCompletion {
         ("delete", "Remove an agent or delete a gateway, keeping stored keys"),
         ("key", "Update a stored API key"),
         ("ls", "List this project's gateways"),
+        ("doctor", "Check local CLIs, project config, key safety, and add-ons"),
         ("statusline", "Write the built-in status line script to .agentmux/<agent>/"),
         ("global-rules", "Link the agent's user global rules file into .agentmux/<agent>/"),
     ]
@@ -73,7 +74,7 @@ enum ZshCompletion {
               fi
               return
               ;;
-            init|add|edit|delete|ls|-h|--help|-v|--version)
+            init|add|edit|delete|ls|doctor|-h|--help|-v|--version)
               return
               ;;
           esac

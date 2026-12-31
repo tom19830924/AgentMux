@@ -25,6 +25,8 @@ enum Agent: String, CaseIterable {
 
     var statusLineTemplate: Data { adapter.statusLineTemplate }
     var globalRulesLocation: GlobalRulesLocation { adapter.globalRulesLocation }
+    var minimumStatusLineVersion: SemanticVersion? { adapter.minimumStatusLineVersion }
+    var requiresExecutableStatusLine: Bool { adapter.requiresExecutableStatusLine }
 
     static func officialAgent(forGatewayID id: String) -> Agent? {
         allCases.first { $0.officialId == id }
