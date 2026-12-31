@@ -14,9 +14,36 @@ enum ZshCompletion {
         ("global-rules", "Link the agent's user global rules file into .agentmux/<agent>/"),
     ]
 
+    static func gatewayEntries(from config: GatewayFile) -> String {
+        let lines = config.gateways.compactMap { gateway -> String? in
+            let id = sanitizeSingleLine(gateway.id)
+            guard !id.isEmpty else { return nil }
+
+            let agents = gateway.bindings.keys.sorted().joined(separator: ", ")
+            let label = gateway.label
+                .map(sanitizeSingleLine)
+                .flatMap { $0.isEmpty || $0 == id ? nil : $0 }
+
+            let description: String
+            switch (label, agents.isEmpty) {
+            case let (label?, false):
+                description = "\(label) (\(agents))"
+            case let (label?, true):
+                description = label
+            case (nil, false):
+                description = agents
+            case (nil, true):
+                description = ""
+            }
+            return description.isEmpty ? id : "\(id)\t\(description)"
+        }
+        return lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
+    }
+
     static func script(for rawCommandName: String) -> String {
         let command = sanitizeCommandName(rawCommandName)
         let functionName = "_\(command)"
+        let gatewaysFunctionName = "_\(command)_gateways"
         let subcommandEntries = subcommands
             .map { "    '\($0.name):\(escapeSingleQuote($0.description))'" }
             .joined(separator: "\n")
@@ -27,6 +54,44 @@ enum ZshCompletion {
 
         return """
         #compdef \(command)
+
+        \(gatewaysFunctionName)() {
+          local cmd="\(command)"
+          if [[ -n "${words[1]}" ]] && { (( $+commands[${words[1]}] )) || [[ -f "${words[1]}" && -x "${words[1]}" ]]; }; then
+            cmd="${words[1]}"
+          fi
+
+          local output
+          output="$(command "$cmd" completion gateways 2>/dev/null)" || output=""
+
+          local -a gateways
+          local line id desc
+          if [[ -n "$output" ]]; then
+            for line in "${(@f)output}"; do
+              [[ -z "$line" ]] && continue
+              if [[ "$line" == *$'\\t'* ]]; then
+                id="${line%%$'\\t'*}"
+                desc="${line#*$'\\t'}"
+              else
+                id="$line"
+                desc=""
+              fi
+              id="${id//\\\\/\\\\\\\\}"
+              id="${id//:/\\\\:}"
+              if [[ -n "$desc" ]]; then
+                gateways+=("${id}:${desc}")
+              else
+                gateways+=("${id}")
+              fi
+            done
+          fi
+
+          if (( ${#gateways} > 0 )); then
+            _describe -t gateways 'gateway' gateways
+          else
+            _message 'gateway id'
+          fi
+        }
 
         \(functionName)() {
           local -a subcommands agents run_options top_options
@@ -49,7 +114,10 @@ enum ZshCompletion {
           )
 
           if (( CURRENT == 2 )); then
-            if [[ "${words[CURRENT]}" == -* ]]; then
+            if [[ "${words[CURRENT]}" == --gateway=* ]]; then
+              compset -P '--gateway='
+              \(gatewaysFunctionName)
+            elif [[ "${words[CURRENT]}" == -* ]]; then
               _describe -t options 'option' run_options
               _describe -t options 'option' top_options
             else
@@ -101,7 +169,13 @@ enum ZshCompletion {
           done
 
           if (( expect_gateway )); then
-            _message 'gateway id'
+            \(gatewaysFunctionName)
+            return
+          fi
+
+          if [[ "${words[CURRENT]}" == --gateway=* ]]; then
+            compset -P '--gateway='
+            \(gatewaysFunctionName)
             return
           fi
 
@@ -119,6 +193,13 @@ enum ZshCompletion {
         fi
         """
             + "\n"
+    }
+
+    private static func sanitizeSingleLine(_ value: String) -> String {
+        value
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 
     private static func sanitizeCommandName(_ raw: String) -> String {
