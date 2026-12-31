@@ -58,7 +58,7 @@ am --help                  # 查看完整用法
   am <claude|agy> --resume <id>
   am codex resume <id>
   ```
-- **zsh 自動補完**：透過 Homebrew 安裝時會自動裝入補完腳本（支援子指令、選項與 Agent 名稱補完）。
+- **zsh 自動補完**：透過 Homebrew 安裝時會自動裝入補完腳本（支援子指令、選項、Agent 名稱，以及 `-g` / `--gateway` 動態讀取目前專案 `.agentmux/gateways.json` 的 Gateway ID 補完）。
 
 ## 專案設定
 
