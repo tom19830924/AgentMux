@@ -41,7 +41,9 @@ am codex                 # 選擇閘道並啟動
 am add                     # 新增閘道，或替既有閘道加入另一個 Agent
 am edit                    # 修改既有第三方閘道的 Base URL 或金鑰
 am delete                  # 刪除閘道或個別 Agent（保留 secrets.json 內金鑰）
+am key ls                  # 列出所有已儲存與被引用的金鑰及使用閘道
 am key set [key-name]      # 遮蔽輸入並更新指定金鑰，所有引用閘道立即生效
+am key rm [key-name]       # 移除未被引用的已儲存金鑰
 am ls                      # 列出閘道、支援的 Agent 與金鑰狀態
 am doctor                  # 檢查本機 CLI、專案設定、金鑰權限與附掛檔狀態
 am statusline <agent>      # 寫出內建狀態列腳本到 .agentmux/<agent>/statusline.sh（claude|codex|agy）

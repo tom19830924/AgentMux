@@ -171,6 +171,15 @@ struct ConfigInvariantTests {
         #expect(try mode(of: file) == 0o600)
     }
 
+    @Test("Removing a secret preserves other keys and 0600 permissions")
+    func removePreservesOtherKeysAndPermissions() throws {
+        let file = scratchFile()
+        try SecretStore.save(["k1": "sk-one", "k2": "sk-two"], to: file)
+        try SecretStore.remove(name: "k1", from: file)
+        #expect(try SecretStore.load(file) == ["k2": "sk-two"])
+        #expect(try mode(of: file) == 0o600)
+    }
+
     /// `-g` and the menu both address a gateway by id, so two with the same id
     /// would make the choice ambiguous.
     @Test("Duplicate gateway ids are refused, and named")

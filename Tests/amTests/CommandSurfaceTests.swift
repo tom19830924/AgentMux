@@ -60,7 +60,8 @@ struct CommandSurfaceTests {
         let run = try runAm(["--help"], in: root)
         #expect(run.status == 0)
         for command in [
-            "am init", "am add", "am edit", "am delete", "am key set [<name>]",
+            "am init", "am add", "am edit", "am delete",
+            "am key ls", "am key set [<name>]", "am key rm [<name>]",
             "am ls", "am doctor", "am statusline <agent>", "am global-rules <agent>",
         ] {
             #expect(run.stdout.contains(command))

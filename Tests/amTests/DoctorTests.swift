@@ -189,6 +189,7 @@ struct DoctorTests {
         #expect(check(named: "keys", in: report)?.detail.contains("missing_key") == true)
         #expect(check(named: "unused keys", in: report)?.severity == .info)
         #expect(check(named: "unused keys", in: report)?.detail.contains("orphan_key") == true)
+        #expect(check(named: "unused keys", in: report)?.hint?.contains("am key rm") == true)
 
         let rendered = DoctorRenderer.render(report)
         #expect(!rendered.contains(secretValue))
