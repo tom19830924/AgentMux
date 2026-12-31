@@ -120,7 +120,7 @@ jobs:
             sha256 "${{ steps.pkg.outputs.sha }}"
             version "${{ steps.ver.outputs.version }}"
 
-            depends_on macos: :ventura
+            depends_on macos: :sequoia
             depends_on arch: :arm64
 
             def install

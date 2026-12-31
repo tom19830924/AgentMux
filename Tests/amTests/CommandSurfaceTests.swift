@@ -61,7 +61,7 @@ struct CommandSurfaceTests {
         #expect(run.status == 0)
         for command in [
             "am init", "am add", "am edit", "am delete", "am key set [<name>]",
-            "am ls", "am statusline <agent>", "am global-rules <agent>",
+            "am ls", "am doctor", "am statusline <agent>", "am global-rules <agent>",
         ] {
             #expect(run.stdout.contains(command))
         }

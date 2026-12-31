@@ -178,5 +178,6 @@ enum ansi {
     static func dim(_ text: String) -> String { wrap("2", text) }
     static func red(_ text: String) -> String { wrap("31", text) }
     static func green(_ text: String) -> String { wrap("32", text) }
+    static func yellow(_ text: String) -> String { wrap("33", text) }
     static func cyan(_ text: String) -> String { wrap("36", text) }
 }
