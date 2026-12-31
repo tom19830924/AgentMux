@@ -517,13 +517,14 @@ struct StatusLineScriptTests {
         #expect(stripANSI(minimal.stdout).hasPrefix("Claude │ ctx 0%"))
     }
 
-    @Test("Antigravity statusline renders remaining 5h and 7d quota for active model family and omits when absent")
+    @Test("Antigravity statusline renders remaining 5h and 7d quota with local reset time for active model family and omits when absent")
     func agyQuotaDisplay() throws {
+        let env = ["TZ": "Asia/Taipei"]
         let sharedQuota = """
         "quota": {
-          "gemini-5h": {"remaining_fraction": 0.824, "reset_in_seconds": 10000},
-          "gemini-weekly": {"remaining_fraction": 0.912, "reset_in_seconds": 400000},
-          "3p-5h": {"remaining_fraction": 0.15, "reset_in_seconds": 5000},
+          "gemini-5h": {"remaining_fraction": 0.824, "reset_time": "2026-12-31T08:15:32Z", "reset_in_seconds": 10000},
+          "gemini-weekly": {"remaining_fraction": 0.912, "reset_time": "2027-01-06T07:50:32.456Z", "reset_in_seconds": 400000},
+          "3p-5h": {"remaining_fraction": 0.15, "reset_time": "2026-12-31T05:30:00Z", "reset_in_seconds": 5000},
           "3p-weekly": {"remaining_fraction": 0.45, "reset_in_seconds": 300000}
         }
         """
@@ -535,11 +536,16 @@ struct StatusLineScriptTests {
           \(sharedQuota)
         }
         """
-        let gemini = try runScript("Templates/agy/statusline.sh", stdin: geminiPayload)
+        let gemini = try runScript("Templates/agy/statusline.sh", stdin: geminiPayload, env: env)
         #expect(gemini.status == 0)
-        #expect(stripANSI(gemini.stdout).hasSuffix("│ 5h 82% · 7d 91%"))
-        #expect(gemini.stdout.contains("\u{001B}[38;5;108m5h 82%\u{001B}[0m"))
-        #expect(gemini.stdout.contains("\u{001B}[38;5;108m7d 91%\u{001B}[0m"))
+        #expect(stripANSI(gemini.stdout).hasSuffix("│ 5h 82% (12/31 16:15) · 7d 91% (01/06 15:50)"))
+        #expect(gemini.stdout.contains("\u{001B}[38;5;108m5h 82%\u{001B}[0m \u{001B}[2m(12/31 16:15)\u{001B}[0m"))
+        #expect(gemini.stdout.contains("\u{001B}[38;5;108m7d 91%\u{001B}[0m \u{001B}[2m(01/06 15:50)\u{001B}[0m"))
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
+        formatter.dateFormat = "MM/dd HH:mm"
 
         let thirdPartyModelPayload = """
         {
@@ -548,10 +554,18 @@ struct StatusLineScriptTests {
           \(sharedQuota)
         }
         """
-        let thirdParty = try runScript("Templates/agy/statusline.sh", stdin: thirdPartyModelPayload)
+        let before = Date().timeIntervalSince1970.rounded(.down)
+        let thirdParty = try runScript("Templates/agy/statusline.sh", stdin: thirdPartyModelPayload, env: env)
+        let after = Date().timeIntervalSince1970.rounded(.up)
         #expect(thirdParty.status == 0)
-        #expect(stripANSI(thirdParty.stdout).hasSuffix("│ 5h 15% · 7d 45%"))
-        #expect(thirdParty.stdout.contains("\u{001B}[38;5;174m5h 15%\u{001B}[0m"))
+        let expectedFallbacks = Set([before, after].map {
+            formatter.string(from: Date(timeIntervalSince1970: $0 + 300000))
+        })
+        let strippedThirdParty = stripANSI(thirdParty.stdout)
+        #expect(expectedFallbacks.contains {
+            strippedThirdParty.hasSuffix("│ 5h 15% (12/31 13:30) · 7d 45% (\($0))")
+        })
+        #expect(thirdParty.stdout.contains("\u{001B}[38;5;174m5h 15%\u{001B}[0m \u{001B}[2m(12/31 13:30)\u{001B}[0m"))
         #expect(thirdParty.stdout.contains("\u{001B}[38;5;179m7d 45%\u{001B}[0m"))
 
         let weeklyOnlyPayload = """
