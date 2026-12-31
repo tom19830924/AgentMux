@@ -10,6 +10,24 @@ struct SecretCatalog {
         let name: String
         let isStored: Bool
         let usages: Set<Usage>
+        let sharedGatewayIDs: Set<String>
+
+        var isReferenced: Bool { !usages.isEmpty || !sharedGatewayIDs.isEmpty }
+
+        var usageSummary: String {
+            var agentsByGateway: [String: [String]] = [:]
+            for usage in usages {
+                agentsByGateway[usage.gatewayID, default: []].append(usage.agentID)
+            }
+
+            let allGateways = Set(agentsByGateway.keys).union(sharedGatewayIDs).sorted()
+            return allGateways.map { gatewayID in
+                if let agents = agentsByGateway[gatewayID], !agents.isEmpty {
+                    return "\(gatewayID) (\(agents.sorted().joined(separator: ", ")))"
+                }
+                return "\(gatewayID) (default)"
+            }.joined(separator: ", ")
+        }
     }
 
     let entries: [Entry]
@@ -20,11 +38,12 @@ struct SecretCatalog {
 
     init(config: GatewayFile, storedNames: Set<String>) {
         var usagesByName: [String: Set<Usage>] = [:]
+        var sharedByName: [String: Set<String>] = [:]
 
         for gateway in config.gateways {
             // A shared default can refer to a key before an agent inherits it.
-            if let name = gateway.sharedConnection?.secretName, usagesByName[name] == nil {
-                usagesByName[name] = []
+            if let name = gateway.sharedConnection?.secretName {
+                sharedByName[name, default: []].insert(gateway.id)
             }
             for (agentID, agentConfig) in gateway.agents {
                 let usage = Usage(gatewayID: gateway.id, agentID: agentID)
@@ -37,8 +56,14 @@ struct SecretCatalog {
             }
         }
 
-        entries = storedNames.union(usagesByName.keys).sorted().map { name in
-            Entry(name: name, isStored: storedNames.contains(name), usages: usagesByName[name] ?? [])
+        let allNames = storedNames.union(usagesByName.keys).union(sharedByName.keys).sorted()
+        entries = allNames.map { name in
+            Entry(
+                name: name,
+                isStored: storedNames.contains(name),
+                usages: usagesByName[name] ?? [],
+                sharedGatewayIDs: sharedByName[name] ?? []
+            )
         }
     }
 

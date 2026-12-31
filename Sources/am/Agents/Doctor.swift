@@ -251,8 +251,8 @@ enum Doctor {
         var checks: [DoctorReport.Check] = []
         let catalog = SecretCatalog(config: config, storedNames: storedSecretNames)
         let missing = catalog.entries.filter { !$0.isStored }.map(\.name)
-        let referencedStored = catalog.entries.filter { $0.isStored && !$0.usages.isEmpty }
-        let unused = catalog.entries.filter { $0.isStored && $0.usages.isEmpty }.map(\.name)
+        let referencedStored = catalog.entries.filter { $0.isStored && $0.isReferenced }
+        let unused = catalog.entries.filter { $0.isStored && !$0.isReferenced }.map(\.name)
 
         if !missing.isEmpty {
             let noun = missing.count == 1 ? "key" : "keys"
@@ -278,7 +278,8 @@ enum Doctor {
             checks.append(.init(
                 severity: .info,
                 name: "unused keys",
-                detail: "\(unused.count) stored \(noun) not referenced: \(unused.joined(separator: ", "))"
+                detail: "\(unused.count) stored \(noun) not referenced: \(unused.joined(separator: ", "))",
+                hint: "Run `am key rm` to remove unused keys"
             ))
         }
 

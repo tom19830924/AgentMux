@@ -76,14 +76,19 @@ struct KeySetCommandTests {
         #expect(try Data(contentsOf: file) == original)
     }
 
-    @Test("Invalid key commands show usage", arguments: [["key"], ["key", "get"], ["key", "set", "shared", "extra"]])
-    func refusesUnexpectedArguments(arguments: [String]) throws {
+    @Test("Invalid key commands show usage",
+          arguments: [
+              (["key"], "Usage: am key <ls|set|rm> [<name>]"),
+              (["key", "get"], "Usage: am key <ls|set|rm> [<name>]"),
+              (["key", "set", "shared", "extra"], "Usage: am key set [<name>]"),
+          ])
+    func refusesUnexpectedArguments(arguments: [String], expectedUsage: String) throws {
         let paths = try project()
         let file = URL(fileURLWithPath: paths.secretsFile)
         let original = try Data(contentsOf: file)
         let run = try runAm(arguments, in: paths.root)
         #expect(run.status == 1)
-        #expect(run.stderr.contains("Usage: am key set [<name>]"))
+        #expect(run.stderr.contains(expectedUsage))
         #expect(try Data(contentsOf: file) == original)
     }
 

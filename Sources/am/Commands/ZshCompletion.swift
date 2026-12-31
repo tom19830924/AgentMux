@@ -7,7 +7,7 @@ enum ZshCompletion {
         ("add", "Add a gateway, or another agent to one you have"),
         ("edit", "Change a gateway's base URL or key"),
         ("delete", "Remove an agent or delete a gateway, keeping stored keys"),
-        ("key", "Update a stored API key"),
+        ("key", "List, update, or remove stored API keys"),
         ("ls", "List this project's gateways"),
         ("doctor", "Check local CLIs, project config, key safety, and add-ons"),
         ("statusline", "Write the built-in status line script to .agentmux/<agent>/"),
@@ -137,7 +137,11 @@ enum ZshCompletion {
             key)
               if (( CURRENT == 3 )); then
                 local -a key_subcommands
-                key_subcommands=('set:Update a stored API key')
+                key_subcommands=(
+                  'ls:List stored and referenced API keys'
+                  'set:Update a stored API key'
+                  'rm:Remove an unused stored API key'
+                )
                 _describe -t commands 'key subcommand' key_subcommands
               fi
               return

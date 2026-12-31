@@ -23,6 +23,14 @@ enum SecretStore {
         try withUpdate(at: file, pending: (name, value), createIfMissing: true) {}
     }
 
+    /// Removes one named secret, keeping the file at 0600.
+    static func remove(name: String, from file: String) throws {
+        guard let original = try ProjectFile.readIfPresent(file) else { return }
+        var secrets = try decode(original, file: file)
+        guard secrets.removeValue(forKey: name) != nil else { return }
+        try ProjectFile.write(encode(secrets), to: file, mode: 0o600, createOnly: false)
+    }
+
     /// Keep the original bytes in memory until the gateway is on disk. Each
     /// rename is atomic; recovery across both files requires a caught error.
     static func withUpdate(

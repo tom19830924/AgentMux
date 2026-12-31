@@ -193,9 +193,11 @@ struct CompletionCommandTests {
         #expect(globalRules.contains("DESCRIBE:agents:"))
         #expect(!globalRules.contains("DESCRIBE:subcommands:"))
 
-        // `am key <Tab>`: `set`.
+        // `am key <Tab>`: `ls`, `set`, `rm`.
         let keySub = try simulate(words: ["am", "key", ""], current: 3)
+        #expect(keySub.contains("ls:"))
         #expect(keySub.contains("set:Update a stored API key"))
+        #expect(keySub.contains("rm:"))
 
         // `am -g <Tab>` outside a project: falls back to gateway id prompt.
         let gatewayVal = try simulate(words: [amBinary.path, "-g", ""], current: 3)
